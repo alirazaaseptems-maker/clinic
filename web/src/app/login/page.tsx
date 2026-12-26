@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { PasswordField } from "@/components/PasswordField";
 import { Notice } from "@/components/ui";
 import { CLINIC_NAME } from "@/lib/api";
 import { HOME_FOR_ROLE, useAuth } from "@/lib/auth";
@@ -45,7 +46,7 @@ export default function LoginPage() {
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>
-            <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <PasswordField id="password" autoComplete="current-password" value={password} onChange={setPassword} />
           </div>
           <button className="btn btn-primary btn-block" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
           <p className="muted small" style={{ margin: 0 }}>

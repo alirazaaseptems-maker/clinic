@@ -52,7 +52,7 @@ cd ../mobile && cp .env.example .env && npm install && npx expo start    # mobil
 
 ### Mobile app on your phone
 
-Install Expo Go, run `npx expo start` in `mobile/` and scan the QR code. On a phone, `localhost` means the phone itself, so in `mobile/.env` set `EXPO_PUBLIC_API_URL` to your Mac's Wi-Fi address, for example `http://192.168.1.20:4000/api` (find it with `ipconfig getifaddr en0`). The phone and Mac must be on the same Wi-Fi.
+Install Expo Go, run `npx expo start` in `mobile/` and scan the QR code. On a phone, `localhost` means the phone itself, so in `mobile/.env` set `EXPO_PUBLIC_API_URL` to your Mac's Wi-Fi address, for example `http://192.168.1.20:4000/api` (find it with `ipconfig getifaddr en0`). The phone and Mac must be on the same Wi-Fi. After you change `mobile/.env`, restart with `npx expo start -c` so the app picks up the new address. The sign-in screen shows the server address it's using, and if the phone can't reach it, the error says so, so you can tell a connection problem from a wrong password. If the Mac asks whether to allow incoming connections for node, choose Allow.
 
 ## How it works
 

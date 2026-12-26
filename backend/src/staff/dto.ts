@@ -1,3 +1,4 @@
+import { CleanPhone } from '../common/phone.js';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, MinLength } from 'class-validator';
 import { PHONE_PATTERN } from '../auth/dto.js';
 
@@ -5,6 +6,8 @@ export class CreateStaffDto {
   @IsString()
   @Length(2, 120)
   name: string;
+
+  @CleanPhone()
 
   @Matches(PHONE_PATTERN, { message: 'Enter a valid phone number, e.g. 03001234567' })
   phone: string;

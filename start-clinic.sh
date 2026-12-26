@@ -87,7 +87,7 @@ if [ "$MOBILE" = true ]; then
   echo ""
   echo "Starting the mobile app. Scan the QR code with Expo Go on your phone."
   echo "On a real phone, set EXPO_PUBLIC_API_URL in mobile/.env to your Mac's Wi-Fi address (see README)."
-  npx expo start
+  npx expo start -c
 else
   wait
 fi

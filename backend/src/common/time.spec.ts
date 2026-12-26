@@ -25,3 +25,12 @@ describe('clinic time helpers', () => {
     expect(localDateTime.from(new Date('2026-12-28 09:20:00'))).toBe('2026-12-28 09:20:00');
   });
 });
+
+import { normalisePhone } from './phone.js';
+describe('phone numbers', () => {
+  it('puts every common form in one shape', () => {
+    for (const p of ['03111111111', '0311 1111111', '0311-1111111', '+92 311 1111111', '+923111111111', '923111111111', '00923111111111']) {
+      expect(normalisePhone(p)).toBe('03111111111');
+    }
+  });
+});

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { CLINIC_NAME } from '../api';
+import { API_URL, CLINIC_NAME } from '../api';
 import { useAuth } from '../auth';
+import { PasswordInput } from '../components/PasswordInput';
 import { Button, Card, Notice } from '../components/ui';
 import { colors } from '../theme';
 
@@ -48,11 +49,11 @@ export function LoginScreen() {
           )}
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Phone number</Text>
-            <TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="03001234567" autoComplete="tel" accessibilityLabel="Phone number" />
+            <TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="03001234567" autoComplete="tel" autoCorrect={false} accessibilityLabel="Phone number" />
           </View>
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Password</Text>
-            <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry accessibilityLabel="Password" />
+            <PasswordInput value={password} onChangeText={setPassword} />
           </View>
           <Button title={mode === 'login' ? 'Sign in' : 'Create account'} onPress={submit} loading={busy} />
           <Button
@@ -64,6 +65,7 @@ export function LoginScreen() {
             }}
           />
         </Card>
+        {__DEV__ && <Text style={styles.server}>Server: {API_URL}</Text>}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -78,6 +80,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 26, fontWeight: '700', color: colors.text },
   sub: { color: colors.muted, marginBottom: 8 },
   field: { gap: 6 },
+  server: { color: colors.muted, fontSize: 12, textAlign: 'center', marginTop: 8 },
   fieldLabel: { fontWeight: '600', color: colors.text },
   input: { minHeight: 48, borderWidth: 1, borderColor: '#B9C3BE', borderRadius: 8, paddingHorizontal: 12, fontSize: 16, backgroundColor: colors.surface, color: colors.text },
 });

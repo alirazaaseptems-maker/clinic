@@ -82,14 +82,23 @@ export async function saveToken(t: string | null) {
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   let res: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
   try {
     res = await fetch(`${API_URL}${path}`, {
       method: options.method ?? 'GET',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
     });
   } catch {
-    throw new Error("Can't reach the clinic. Check your internet connection.");
+    throw new Error(
+      __DEV__
+        ? `Can't reach the clinic server at ${API_URL}. Check that the API is running on your Mac and that this phone is on the same Wi-Fi.`
+        : "Can't reach the clinic. Check your internet connection and try again.",
+    );
+  } finally {
+    clearTimeout(timer);
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {

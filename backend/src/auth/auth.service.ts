@@ -4,11 +4,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
 import { Doctor, User } from '../entities/index.js';
+import { normalisePhone } from '../common/phone.js';
 import { LoginDto, RegisterDto } from './dto.js';
 
-export function normalisePhone(phone: string): string {
-  return phone.replace(/[\s-]/g, '');
-}
+export { normalisePhone } from '../common/phone.js';
 
 @Injectable()
 export class AuthService {

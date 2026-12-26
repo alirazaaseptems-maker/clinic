@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { PasswordField } from "@/components/PasswordField";
 import { Notice } from "@/components/ui";
 import { CLINIC_NAME } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -51,7 +52,7 @@ export default function RegisterPage() {
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>
-            <input id="password" type="password" autoComplete="new-password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <PasswordField id="password" autoComplete="new-password" minLength={6} value={password} onChange={setPassword} />
             <span className="muted small">At least 6 characters</span>
           </div>
           <button className="btn btn-primary btn-block" disabled={busy}>{busy ? "Creating…" : "Create account"}</button>

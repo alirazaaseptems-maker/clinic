@@ -1,3 +1,4 @@
+import { CleanPhone } from '../common/phone.js';
 import { IsIn, IsInt, IsOptional, IsString, Length, Matches, Min } from 'class-validator';
 import { PHONE_PATTERN } from '../auth/dto.js';
 
@@ -24,6 +25,7 @@ export class DeskBookDto extends BookDto {
   patientId?: number;
 
   @IsOptional()
+  @CleanPhone()
   @Matches(PHONE_PATTERN, { message: 'Enter a valid phone number, e.g. 03001234567' })
   phone?: string;
 
