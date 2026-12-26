@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Starts the clinic app on your Mac: MySQL (Docker), the API and the web app.
-#   ./start-clinic.sh            start everything (seeds sample data the first time)
-#   ./start-clinic.sh --seed     wipe the clinic database and load the sample clinic again
-#   ./start-clinic.sh --mobile   also start the patient mobile app (Expo)
+# Starts the clinic app on your Mac: MySQL (Docker), the API, the web app and
+# the patient mobile app (Expo). It points the mobile app at your Mac's current
+# Wi-Fi address every time, so the phone can reach the API.
+#   ./start-clinic.sh              start everything (seeds sample data the first time)
+#   ./start-clinic.sh --seed       wipe the clinic database and load the sample clinic again
+#   ./start-clinic.sh --no-mobile  start without the mobile app
 # Stop with Ctrl+C. MySQL keeps running; stop it with: docker compose down
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -10,11 +12,12 @@ ROOT="$(pwd)"
 mkdir -p .logs
 
 SEED=false
-MOBILE=false
+MOBILE=true
 for arg in "$@"; do
   case "$arg" in
     --seed) SEED=true ;;
     --mobile) MOBILE=true ;;
+    --no-mobile) MOBILE=false ;;
     *) echo "Unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -84,9 +87,25 @@ if [ "$MOBILE" = true ]; then
   cd "$ROOT/mobile"
   [ -f .env ] || cp .env.example .env
   [ -d node_modules ] || npm install
+
+  # The phone reaches the API through the Mac's Wi-Fi address, which can change.
+  IP="$(ipconfig getifaddr en0 2>/dev/null || true)"
+  [ -n "$IP" ] || IP="$(ipconfig getifaddr en1 2>/dev/null || true)"
+  [ -n "$IP" ] || IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  if [ -n "$IP" ]; then
+    API="http://$IP:4000/api"
+  else
+    API="http://localhost:4000/api"
+    echo "Couldn't find this Mac's Wi-Fi address, so the phone app will use localhost (works only in a simulator)."
+  fi
+  grep -v '^EXPO_PUBLIC_API_URL=' .env > .env.tmp || true
+  echo "EXPO_PUBLIC_API_URL=$API" >> .env.tmp
+  mv .env.tmp .env
+
   echo ""
-  echo "Starting the mobile app. Scan the QR code with Expo Go on your phone."
-  echo "On a real phone, set EXPO_PUBLIC_API_URL in mobile/.env to your Mac's Wi-Fi address (see README)."
+  echo "Phone app server: $API"
+  echo "Your phone must be on the same Wi-Fi as this Mac. Scan the QR code below with Expo Go (Android) or the Camera app (iPhone)."
+  echo ""
   npx expo start -c
 else
   wait

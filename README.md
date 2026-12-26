@@ -21,7 +21,7 @@ cd clinic
 ./start-clinic.sh
 ```
 
-The first run installs packages, starts MySQL, loads a sample clinic and opens:
+That one command installs packages the first time, starts MySQL, loads a sample clinic, and starts the API, the web app and the phone app. It also points the phone app at your Mac's current Wi-Fi address each time, so you never edit `mobile/.env` by hand. Scan the QR code it shows with Expo Go (your phone must be on the same Wi-Fi). It opens:
 
 - Web app: http://localhost:3000
 - API: http://localhost:4000/api (try http://localhost:4000/api/health)
@@ -37,7 +37,7 @@ Sample sign-ins (phone / password):
 | Dr Sana Malik | 03000000013 | doctor123 |
 | Patient (Ahmed Raza) | 03111111111 | patient123 |
 
-`./start-clinic.sh --seed` wipes the clinic database and loads the sample again. `./start-clinic.sh --mobile` also starts the mobile app.
+`./start-clinic.sh --seed` wipes the clinic database and loads the sample again. `./start-clinic.sh --no-mobile` starts only the API and web app. Ctrl+C stops everything.
 
 ### Running the parts yourself
 
@@ -52,7 +52,7 @@ cd ../mobile && cp .env.example .env && npm install && npx expo start    # mobil
 
 ### Mobile app on your phone
 
-Install Expo Go, run `npx expo start` in `mobile/` and scan the QR code. On a phone, `localhost` means the phone itself, so in `mobile/.env` set `EXPO_PUBLIC_API_URL` to your Mac's Wi-Fi address, for example `http://192.168.1.20:4000/api` (find it with `ipconfig getifaddr en0`). The phone and Mac must be on the same Wi-Fi. After you change `mobile/.env`, restart with `npx expo start -c` so the app picks up the new address. The sign-in screen shows the server address it's using, and if the phone can't reach it, the error says so, so you can tell a connection problem from a wrong password. If the Mac asks whether to allow incoming connections for node, choose Allow.
+`./start-clinic.sh` does this for you. If you start the phone app by hand instead: install Expo Go, run `npx expo start -c` in `mobile/` and scan the QR code. On a phone, `localhost` means the phone itself, so in `mobile/.env` set `EXPO_PUBLIC_API_URL` to your Mac's Wi-Fi address, for example `http://192.168.1.20:4000/api` (find it with `ipconfig getifaddr en0`). The phone and Mac must be on the same Wi-Fi. After you change `mobile/.env`, restart with `npx expo start -c` so the app picks up the new address. The sign-in screen shows the server address it's using, and if the phone can't reach it, the error says so, so you can tell a connection problem from a wrong password. If the Mac asks whether to allow incoming connections for node, choose Allow.
 
 ## How it works
 
