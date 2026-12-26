@@ -1,8 +1,8 @@
 "use client";
 
-import { Phone } from "lucide-react";
-import Link from "next/link";
+import { Phone, UserPlus } from "lucide-react";
 import { useState } from "react";
+import { BookingForm } from "@/components/BookingForm";
 import { Shell } from "@/components/Shell";
 import { SlotGrid } from "@/components/SlotGrid";
 import { Dialog, Empty, Loading, Notice, StatusBadge, useToast } from "@/components/ui";
@@ -18,6 +18,7 @@ export default function DeskWaitlist() {
   const [offering, setOffering] = useState<WaitlistEntry | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [count, setCount] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function run(fn: () => Promise<unknown>, done: string) {
@@ -39,13 +40,13 @@ export default function DeskWaitlist() {
   }
 
   return (
-    <Shell roles={["reception", "owner"]} title="Waitlist" actions={<Link href="/desk/book" className="btn btn-primary">New booking</Link>}>
+    <Shell roles={["reception", "owner"]} title="Waitlist" actions={<button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={20} aria-hidden />Add a patient</button>}>
       <div className="stack">
         <p style={{ maxWidth: "68ch" }}>When a visit is cancelled, the time is offered to the first person waiting for that doctor and day. It&apos;s held for 30 minutes, then moves on.</p>
         {error && <Notice kind="error">{error}</Notice>}
         {!data ? <Loading /> : groups.size === 0 ? (
-          <div className="card"><Empty title="Nobody is waiting">Patients can join from the app when a day is full. You can add someone from New booking.</Empty></div>
-        ) : [...groups.values()].map((list) => (
+          <div className="card"><Empty title="Nobody is waiting">Patients can join from the app when a day is full. You can add someone here: pick a full day and choose Add to the waitlist.</Empty></div>
+        ) : <div className="tiles">{[...groups.values()].map((list) => (
           <section key={`${list[0].date}|${list[0].doctor.id}`} className="card">
             <h2 style={{ marginBottom: 12 }}>{relativeDay(list[0].date)}, Dr {list[0].doctor.name}</h2>
             <ol className="list" style={{ margin: 0, padding: 0, listStyle: "none" }}>
@@ -68,8 +69,9 @@ export default function DeskWaitlist() {
               ))}
             </ol>
           </section>
-        ))}
+        ))}</div>}
       </div>
+      {adding && <Dialog size="full" title="Add a patient" onClose={() => setAdding(false)}><BookingForm onBooked={reload} onClose={() => setAdding(false)} /></Dialog>}
       {offering && (
         <Dialog title={`Offer ${offering.patient.name} a time`} onClose={() => setOffering(null)}>
           <p>{longDay(offering.date)} with Dr {offering.doctor.name}. They get a message, and the time is held for 30 minutes.</p>

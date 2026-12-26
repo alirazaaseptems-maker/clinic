@@ -7,7 +7,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { AuthFrame } from "@/components/AuthFrame";
 import { PasswordField } from "@/components/PasswordField";
 import { Notice, Segmented } from "@/components/ui";
-import { HOME_FOR_ROLE, useAuth } from "@/lib/auth";
+import { afterSignIn, useAuth } from "@/lib/auth";
 
 export default function LoginPage() {
   const { signIn, user } = useAuth();
@@ -18,8 +18,16 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // The rest of the address matters here: ?staff opens the staff side, ?next goes along to sign-up.
+  const [search, setSearch] = useState("");
   useEffect(() => {
-    if (user) router.replace(HOME_FOR_ROLE[user.role]);
+    /* eslint-disable react-hooks/set-state-in-effect -- the address is only known in the browser */
+    setSearch(window.location.search);
+    if (new URLSearchParams(window.location.search).has("staff")) setWho("staff");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+  useEffect(() => {
+    if (user) router.replace(afterSignIn(user.role));
   }, [user, router]);
 
   async function submit(e: FormEvent) {
@@ -52,7 +60,7 @@ export default function LoginPage() {
       </form>
       <div className="stack-sm">
         <Link href="/forgot">{t("Forgot your password?")}</Link>
-        {who === "patient" ? <span>{t("New here?")} <Link href="/register">{t("Create an account")}</Link></span> : <span className="muted">{t("No account yet? Ask the clinic owner to add you.")}</span>}
+        {who === "patient" ? <span>{t("New here?")} <Link href={`/register${search}`}>{t("Create an account")}</Link></span> : <span className="muted">{t("No account yet? Ask the clinic owner to add you.")}</span>}
       </div>
     </AuthFrame>
   );

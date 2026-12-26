@@ -129,7 +129,7 @@ export default function AccountPage() {
   return (
     <Shell roles={["patient", "reception", "doctor", "owner"]} title={t("My account")} actions={<button className="btn" onClick={() => { logout(); router.replace("/login"); }}><LogOut size={20} aria-hidden />{t("Sign out")}</button>}>
       {user && (
-        <div className="stack" style={{ maxWidth: 640 }}>
+        <div className="tiles account">
           {user.role === "owner" && (
             <div className="card list">
               {[["/desk/hours", "Doctor schedules"], ["/owner/staff", "Team"], ["/display", "Waiting-room screen"]].map(([href, label]) => (

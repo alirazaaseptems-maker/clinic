@@ -46,6 +46,7 @@ export default function PatientHome() {
             <Rich text={due.patient.bookedBy ? t("Dr {doctor} asked to see {name} again around **{day}**.", { doctor: due.doctor.name, name: due.patient.name, day: longDay(due.followUpDate!) }) : t("Dr {doctor} asked to see you again around **{day}**.", { doctor: due.doctor.name, day: longDay(due.followUpDate!) })} />
           </Notice>
         )}
+        <div className="home-cols">
         <section className="stack-sm">
           <div className="between">
             <h2>{t("Coming up")}</h2>
@@ -88,6 +89,7 @@ export default function PatientHome() {
             ))}
           </div>
         </section>
+        </div>
       </div>
     </Shell>
   );

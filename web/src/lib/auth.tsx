@@ -72,6 +72,12 @@ export function useAuth() {
   return ctx;
 }
 
+/** Where to go after signing in: the patient page they were heading for, or their own home. */
+export function afterSignIn(role: Role): string {
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  return role === "patient" && next.startsWith("/patient/") ? next : HOME_FOR_ROLE[role];
+}
+
 /** Sends people who aren't signed in, or have the wrong role, to the right place. */
 export function useRequireRole(roles: Role[]) {
   const { user, loading } = useAuth();
@@ -79,7 +85,7 @@ export function useRequireRole(roles: Role[]) {
   const allowed = !!user && roles.includes(user.role);
   useEffect(() => {
     if (loading) return;
-    if (!user) router.replace("/login");
+    if (!user) router.replace(roles.includes("patient") && window.location.pathname.startsWith("/patient/") ? `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/login");
     else if (!roles.includes(user.role)) router.replace(HOME_FOR_ROLE[user.role]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user, router]);

@@ -4,6 +4,7 @@ import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { api, type Doctor } from "@/lib/api";
 import { dayLabel, time12, WEEKDAYS } from "@/lib/format";
+import { Select, TimeSelect } from "./Select";
 import { Notice, useToast } from "./ui";
 
 interface Session { weekday: number; startTime: string; endTime: string }
@@ -55,9 +56,7 @@ export function HoursEditor({ doctor, onSaved }: { doctor: Doctor; onSaved?: (d:
       <div className="between">
         <div className="row">
           <label htmlFor="slot" className="field-label">One visit takes</label>
-          <select id="slot" className="input" style={{ minHeight: 44 }} value={slotMinutes} onChange={(e) => { setSlotMinutes(Number(e.target.value)); setChanged(true); }}>
-            {[...new Set([10, 15, 20, 30, 45, 60, doctor.slotMinutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m} minutes</option>)}
-          </select>
+          <Select small id="slot" value={String(slotMinutes)} onChange={(v) => { setSlotMinutes(Number(v)); setChanged(true); }} options={[...new Set([10, 15, 20, 30, 45, 60, doctor.slotMinutes])].sort((a, b) => a - b).map((m) => ({ value: String(m), label: `${m} minutes` }))} />
         </div>
         {sessions.some((s) => s.weekday === 1) && <button className="btn btn-sm btn-plain" onClick={copyMonday} type="button">Use Monday&apos;s hours until Saturday</button>}
       </div>
@@ -71,9 +70,9 @@ export function HoursEditor({ doctor, onSaved }: { doctor: Doctor; onSaved?: (d:
                 {rows.length === 0 && <span className="muted" style={{ paddingTop: 9 }}>Day off</span>}
                 {rows.map(({ s, i }) => (
                   <div key={i} className="session">
-                    <input className="input" aria-label={`${WEEKDAYS[wd]} from`} type="time" value={s.startTime} onChange={(e) => edit(sessions.map((x, j) => (j === i ? { ...x, startTime: e.target.value } : x)))} />
+                    <TimeSelect label={`${WEEKDAYS[wd]} from`} value={s.startTime} onChange={(startTime) => edit(sessions.map((x, j) => (j === i ? { ...x, startTime } : x)))} />
                     <span className="muted">to</span>
-                    <input className="input" aria-label={`${WEEKDAYS[wd]} to`} type="time" value={s.endTime} onChange={(e) => edit(sessions.map((x, j) => (j === i ? { ...x, endTime: e.target.value } : x)))} />
+                    <TimeSelect label={`${WEEKDAYS[wd]} to`} after={s.startTime} value={s.endTime} onChange={(endTime) => edit(sessions.map((x, j) => (j === i ? { ...x, endTime } : x)))} />
                     <button className="btn btn-icon btn-plain" onClick={() => edit(sessions.filter((_, j) => j !== i))} type="button" aria-label={`Remove ${WEEKDAYS[wd]} ${s.startTime} to ${s.endTime}`}><X size={18} aria-hidden /></button>
                   </div>
                 ))}
@@ -83,7 +82,7 @@ export function HoursEditor({ doctor, onSaved }: { doctor: Doctor; onSaved?: (d:
           );
         })}
       </div>
-      <div className="row">
+      <div className="row save-bar">
         <button className="btn btn-primary" onClick={save} disabled={busy || !changed}>{busy ? "Saving…" : "Save hours"}</button>
         {changed && <span className="muted">Not saved yet</span>}
       </div>

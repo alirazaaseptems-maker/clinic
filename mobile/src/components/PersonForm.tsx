@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { api, type FamilyMember, type Gender } from '../api';
 import { todayLocal } from '../format';
-import { Button, Chip, Field, Notice, Sheet, T } from './ui';
+import { Button, Chip, Field, Notice, Select, Sheet, T } from './ui';
+
+const RELATIONS = ['Child', 'Wife', 'Husband', 'Mother', 'Father', 'Brother or sister', 'Grandparent', 'Other'];
 
 export interface Person {
   name: string;
@@ -54,16 +56,10 @@ export function AddFamilySheet({ onClose, onAdded }: { onClose: () => void; onAd
     }
   }
   return (
-    <Sheet title={t('Add a family member')} onClose={onClose}>
+    <Sheet title={t('Add a family member')} onClose={onClose} footer={<Button title={person.name.trim() ? t('Add {name}', { name: person.name.trim() }) : t('Add')} onPress={save} loading={busy} />}>
       <PersonFields value={person} onChange={setPerson} />
-      <View style={{ gap: 8 }}>
-        <T kind="strong">{t('Relation')}</T>
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          {['Child', 'Wife', 'Husband', 'Mother', 'Father', 'Other'].map((r) => <Chip key={r} label={tx(r)} selected={relation === r} onPress={() => setRelation(r)} />)}
-        </View>
-      </View>
+      <Select label={t('Relation')} value={relation} onChange={setRelation} options={RELATIONS.map((r) => [r, tx(r)])} />
       {error && <Notice kind="error">{error}</Notice>}
-      <Button title={t('Add')} onPress={save} loading={busy} />
     </Sheet>
   );
 }

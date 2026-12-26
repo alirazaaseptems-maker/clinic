@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { api, type Appointment, type Doctor, type TimeOff } from "@/lib/api";
 import { dayLabel, longDay, time12, todayLocal } from "@/lib/format";
 import { useLive } from "@/lib/hooks";
+import { DateField } from "./DateField";
 import { DelayButton } from "./DelayButton";
 import { HoursEditor } from "./HoursEditor";
 import { Dialog, Notice, useToast } from "./ui";
@@ -46,8 +47,8 @@ function TimeOffDialog({ doctor, onClose, onSaved }: { doctor: Doctor; onClose: 
     <Dialog title={`Days off for Dr ${doctor.name}`} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <div className="two">
-          <div className="field"><label htmlFor="off-from">First day off</label><input id="off-from" type="date" min={todayLocal()} value={from} onChange={(e) => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); setAffected(null); }} required /></div>
-          <div className="field"><label htmlFor="off-to">Last day off</label><input id="off-to" type="date" min={from} value={to} onChange={(e) => { setTo(e.target.value); setAffected(null); }} required /></div>
+          <div className="field"><label htmlFor="off-from">First day off</label><DateField id="off-from" min={todayLocal()} value={from} onChange={(d) => { setFrom(d); if (to < d) setTo(d); setAffected(null); }} /></div>
+          <div className="field"><label htmlFor="off-to">Last day off</label><DateField id="off-to" min={from} value={to} onChange={(d) => { setTo(d); setAffected(null); }} /></div>
         </div>
         <div className="field"><label htmlFor="off-why">Reason</label><input id="off-why" maxLength={120} placeholder="Optional, only staff see it" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
         {affected && (
@@ -83,7 +84,12 @@ export function ScheduleEditor({ doctor, onChanged }: { doctor: Doctor; onChange
     off.reload();
   }
   return (
-    <div className="stack">
+    <div className="split schedule">
+      <section className="card stack">
+        <div><h2>Weekly hours</h2><p className="muted">Patients can only book inside these hours. A day can have more than one session.</p></div>
+        <HoursEditor key={doctor.id} doctor={doctor} onSaved={onChanged} />
+      </section>
+      <div className="stack">
       <section className="card between">
         <div>
           <h2>Today</h2>
@@ -107,10 +113,7 @@ export function ScheduleEditor({ doctor, onChanged }: { doctor: Doctor; onChange
           </div>
         )}
       </section>
-      <section className="card stack">
-        <div><h2>Weekly hours</h2><p className="muted">Patients can only book inside these hours. A day can have more than one session.</p></div>
-        <HoursEditor key={doctor.id} doctor={doctor} onSaved={onChanged} />
-      </section>
+      </div>
       {adding && <TimeOffDialog doctor={doctor} onClose={() => setAdding(false)} onSaved={off.reload} />}
     </div>
   );

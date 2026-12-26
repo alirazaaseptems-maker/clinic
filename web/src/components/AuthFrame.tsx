@@ -24,7 +24,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
   return (
     <div className="auth">
       <section className="auth-side">
-        <Brand onInk href="/login" />
+        <Brand onInk />
         <div>
           <h1>{t("Know your turn before you leave home")}</h1>
           <p className="lead">{t("Book a time, get your token number, and follow the queue from your phone.")}</p>
@@ -48,7 +48,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
       </section>
       <main className="auth-main">
         <div className="auth-box">
-          <div className="auth-top"><Brand href="/login" /><LangButton /></div>
+          <div className="auth-top"><Brand /><LangButton /></div>
           {children}
         </div>
       </main>

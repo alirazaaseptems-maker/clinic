@@ -35,7 +35,14 @@ export default function DoctorNumbers() {
     }>
       {error && <Notice kind="error">{error}</Notice>}
       {!s ? !error && <Loading rows={4} /> : (
-        <div className="stack-lg">
+        <div className="stack">
+          <section className="figures" aria-label="Details">
+            <div className="figure"><span>New patients</span><b className="num">{s.newPeople}</b><span className="muted">first visit to you</span></div>
+            <div className="figure"><span>Came back</span><b className="num">{s.returningPeople}</b><span className="muted">had seen you before</span></div>
+            <div className="figure"><span>Missed visits</span><b className="num">{s.missed}</b><span className="muted">booked but didn&apos;t come</span></div>
+            <div className="figure"><span>Average visit</span><b className="num">{s.avgVisit === null ? "–" : `${s.avgVisit} min`}</b><span className="muted">{s.avgWait === null ? "no waiting times yet" : `after waiting ${s.avgWait} min`}</span></div>
+          </section>
+          <div className="split">
           <section className="card stack">
             <div>
               <p className="lead-fact"><strong className="num">{s.seen.toLocaleString("en-US")}</strong> visits by <strong className="num">{s.people}</strong> {s.people === 1 ? "person" : "different people"}</p>
@@ -53,14 +60,8 @@ export default function DoctorNumbers() {
               </>
             )}
           </section>
-          <section className="figures" aria-label="Details">
-            <div className="figure"><span>New patients</span><b className="num">{s.newPeople}</b><span className="muted">first visit to you</span></div>
-            <div className="figure"><span>Came back</span><b className="num">{s.returningPeople}</b><span className="muted">had seen you before</span></div>
-            <div className="figure"><span>Missed visits</span><b className="num">{s.missed}</b><span className="muted">booked but didn&apos;t come</span></div>
-            <div className="figure"><span>Average visit</span><b className="num">{s.avgVisit === null ? "–" : `${s.avgVisit} min`}</b><span className="muted">{s.avgWait === null ? "no waiting times yet" : `after waiting ${s.avgWait} min`}</span></div>
-          </section>
           {s.reasons.length > 0 && (
-            <section className="card stack" style={{ maxWidth: 720 }}>
+            <section className="card stack">
               <div>
                 <h2>Why patients came</h2>
                 <p className="muted">From the reason given when booking.{s.busiestWeekday !== null && range !== "7d" ? ` ${WEEKDAYS[s.busiestWeekday]} is your busiest day.` : ""}</p>
@@ -76,6 +77,7 @@ export default function DoctorNumbers() {
               </ul>
             </section>
           )}
+          </div>
           <p><Link href="/doctor/patients">See all your patients and their history</Link></p>
         </div>
       )}

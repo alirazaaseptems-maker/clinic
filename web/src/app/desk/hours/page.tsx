@@ -15,7 +15,7 @@ export default function DeskHours() {
   const doctor = data?.find((d) => d.id === picked) ?? data?.[0];
   return (
     <Shell roles={["reception", "owner"]} title="Doctor schedules">
-      <div className="stack" style={{ maxWidth: 820 }}>
+      <div className="stack">
         {!data ? <Loading /> : !doctor ? <div className="card"><Empty title="No doctors yet">The owner can add doctors on the Team page.</Empty></div> : (
           <>
             <div><Segmented label="Doctor" value={String(doctor.id)} onChange={(v) => setPicked(Number(v))} options={data.map((d) => ({ value: String(d.id), label: `Dr ${d.name}${d.active ? "" : " (off)"}` }))} /></div>

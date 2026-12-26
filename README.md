@@ -94,6 +94,27 @@ cd ../mobile && cp .env.example .env && npm install && npx expo start    # mobil
 - **Family.** One phone number can book for up to 12 other people. The one-visit-per-doctor-per-day limit is per person.
 - **No slot left?** The front desk can add someone after the last patient of the day.
 
+### Home page
+
+`http://localhost:3000` is the public home page, in English and Urdu, with the doctors and their queues live. **Book** asks people to sign in and then takes them to the doctor they picked. To show the clinic's phone, address and hours at the bottom, fill in the last three lines of `web/.env.example` in your own `web/.env.local`. The screen pictures are in `web/src/assets/home`, taken with the sample data.
+
+### The product page on Vercel
+
+Besides the clinic's own home page there is a page that presents the system to clinics, under the product name Baari ("your turn" in Urdu). It needs no API or database. In Vercel, import this repository and set:
+
+| Setting | Value |
+|---|---|
+| Root Directory | `web` |
+| `NEXT_PUBLIC_LANDING_ONLY` | `true` |
+| `NEXT_PUBLIC_CONTACT_WHATSAPP` | the WhatsApp number for "Ask for a demo", or leave it out |
+| `NEXT_PUBLIC_PRODUCT_NAME` | another name, if you change it |
+
+Every other address leads back to that page. The code is `web/src/components/ProductPage.tsx`. To look at it on your computer: `cd web && NEXT_PUBLIC_LANDING_ONLY=true npx next dev -p 3005`.
+
+### Interface parts
+
+Dropdowns, dates, times and pop-ups are our own, so they look the same in every browser: `Select`, `TimeSelect`, `DateField`, `Pop` and `Dialog` in `web/src/components`, and `Sheet`, `Select` and `ConfirmSheet` in `mobile/src/components/ui.tsx`. Use these rather than the browser's `<select>` or `<input type="date">`.
+
 ### English and Urdu
 
 Everything a patient sees is in both languages: the web pages, the phone app, messages and errors. They switch with the button on the sign-in page or under Account. Staff screens are in English.
@@ -133,7 +154,7 @@ Every message (confirmation, reminders, cancellation, waitlist offer, morning re
 ```bash
 cd backend && npm test          # unit tests for the time rules
 npm run seed                    # fresh sample data, then with the API running:
-node ../scripts/check-flows.mjs # 85 end-to-end checks
+node ../scripts/check-flows.mjs # 89 end-to-end checks
 ```
 
 The flow checks cover sign-in, booking, double booking (including 5 at once), booking outside hours, moving a visit, cancel to waitlist offer, the held slot, accept, decline moving the offer on, walk-ins and sign-up afterwards, the doctor's own list and hours, roles, and the daily and morning reports.

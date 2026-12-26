@@ -5,7 +5,7 @@ import { normalisePhone } from '../auth/auth.service.js';
 import { ageFrom } from '../common/time.js';
 import { Appointment, FamilyMember, User } from '../entities/index.js';
 import { view } from './appointments.service.js';
-import type { FamilyMemberDto, PatientDto } from './dto.js';
+import type { FamilyMemberDto, NewPatientDto, PatientDto } from './dto.js';
 
 /** Finds or creates patient records for the front desk. */
 @Injectable()
@@ -103,6 +103,15 @@ export class PatientsService {
     const u = await this.patient(id);
     const visits = await this.appointments.find({ where: { patientId: id }, order: { startAt: 'DESC' }, take: 100 });
     return { patient: personView(u), family: await this.family(id), visits: visits.map(view) };
+  }
+
+  /** Registers a patient without booking anything. They can set a password later with a code. */
+  async create(dto: NewPatientDto) {
+    const phone = normalisePhone(dto.phone);
+    const existing = await this.users.findOneBy({ phone });
+    if (existing) throw new BadRequestException(existing.role === 'patient' ? `That phone number already belongs to ${existing.name}` : 'That phone number belongs to a staff account');
+    const u = await this.users.save(this.users.create({ name: dto.name.trim(), phone, role: 'patient', passwordHash: null, birthYear: dto.birthYear ?? null, gender: dto.gender ?? null }));
+    return { ...personView(u), family: [] };
   }
 
   async update(id: number, dto: PatientDto) {

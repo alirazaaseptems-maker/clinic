@@ -1,9 +1,9 @@
 "use client";
 
-import { Banknote, CalendarSync, RotateCcw, UserX, XCircle } from "lucide-react";
+import { Banknote, CalendarSync, LogIn, RotateCcw, UserX, XCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api, type Appointment } from "@/lib/api";
-import { longDay, minutesSince, PAY_LABEL, personLine, rs, SOURCE_LABEL, time12, todayLocal } from "@/lib/format";
+import { longDay, minutesSince, PAY_LABEL, rs, time12, todayLocal } from "@/lib/format";
 import { MoveDialog } from "./MoveDialog";
 import { Confirm, Dialog, Menu, Segmented, StatusBadge, Token, useToast } from "./ui";
 
@@ -77,19 +77,21 @@ export function QueueList({ list, showDoctor, busyDoctors, onChanged }: { list: 
 
   function next(a: Appointment, isToday: boolean) {
     const p = { disabled: busy === a.id, type: "button" as const };
-    if (a.status === "booked" && isToday) return <button {...p} className="btn btn-sm btn-primary" onClick={() => set(a, "checked_in", `${a.patient.name} checked in, token ${a.tokenNo ?? ""}`)}>Check in</button>;
+    if (a.status === "booked" && isToday) return <button {...p} className="btn btn-sm" onClick={() => set(a, "checked_in", `${a.patient.name} checked in, token ${a.tokenNo ?? ""}`)}>Check in</button>;
     if (a.status === "checked_in" && isToday) {
       return busyDoctors.has(a.doctor.id)
-        ? <span className="muted small grow">Doctor is with a patient</span>
+        ? null
+        // One clear next step: only the first person waiting for a free doctor gets the button.
+        : list.find((x) => x.status === "checked_in" && x.doctor.id === a.doctor.id)?.id !== a.id ? null
         : <button {...p} className="btn btn-sm btn-primary" onClick={() => set(a, "with_doctor", `${a.patient.name} sent in`)}>Send in</button>;
     }
-    if (a.status === "with_doctor") return <button {...p} className="btn btn-sm" onClick={() => set(a, "completed", `${a.patient.name}'s visit is done`)}>Mark as done</button>;
+    if (a.status === "with_doctor") return <button {...p} className="btn btn-sm" onClick={() => set(a, "completed", `${a.patient.name}'s visit is done`)}>Finish</button>;
     if (a.status === "completed") {
       return a.paidPkr === null
         ? <button {...p} className="btn btn-sm" onClick={() => setFee(a)}><Banknote size={18} aria-hidden />Take fee</button>
-        : <span className="small grow"><strong>{rs(a.paidPkr)}</strong> <span className="muted">{a.payMethod === "mobile" ? "Mobile" : PAY_LABEL[a.payMethod ?? "cash"]}</span></span>;
+        : <span className="paid"><strong>{rs(a.paidPkr)}</strong> <span className="muted">{a.payMethod === "mobile" ? "Mobile" : PAY_LABEL[a.payMethod ?? "cash"]}</span></span>;
     }
-    return <span className="grow" />;
+    return null;
   }
   function more(a: Appointment, isToday: boolean) {
     const icon = { size: 18, "aria-hidden": true } as const;
@@ -99,6 +101,7 @@ export function QueueList({ list, showDoctor, busyDoctors, onChanged }: { list: 
     if (a.status === "booked" && !past) items.push({ label: "Change time", icon: <CalendarSync {...icon} />, onClick: () => setMoving(a) });
     if (a.status === "booked" && past) items.push({ label: "Mark as seen", icon: <RotateCcw {...icon} />, onClick: () => set(a, "completed", "Marked as seen") });
     if ((a.status === "booked" && (isToday || past)) || a.status === "checked_in") items.push({ label: a.status === "booked" ? "Didn't come" : "Left without being seen", icon: <UserX {...icon} />, onClick: () => set(a, "no_show", "Marked as missed") });
+    if (a.status === "checked_in" && isToday && !busyDoctors.has(a.doctor.id)) items.push({ label: "Send in now", icon: <LogIn {...icon} />, onClick: () => set(a, "with_doctor", `${a.patient.name} sent in`) });
     if (a.status === "checked_in") items.push({ label: "Undo check-in", icon: <RotateCcw {...icon} />, onClick: () => set(a, "booked", "Check-in undone") });
     if (isToday && (a.status === "with_doctor" || a.status === "completed")) items.push({ label: "Back to waiting", icon: <RotateCcw {...icon} />, onClick: () => set(a, "checked_in", "Moved back to waiting") });
     if (a.status === "no_show") items.push({ label: isToday ? "They came after all" : "Undo missed", icon: <RotateCcw {...icon} />, onClick: () => set(a, isToday ? "checked_in" : "booked", isToday ? "Checked in" : "Undone") });
@@ -108,32 +111,30 @@ export function QueueList({ list, showDoctor, busyDoctors, onChanged }: { list: 
 
   return (
     <>
-      <div className="card list" style={{ padding: 0 }}>
-        {list.map((a) => {
-          const isToday = a.startAt.slice(0, 10) === today;
-          const lateBy = isToday && a.status === "booked" ? minutesSince(a.startAt) : 0;
-          return (
-            <div key={a.id} className={`qrow ${showDoctor ? "" : "no-doctor"}`}>
-              <Token no={a.tokenNo} status={a.status} />
-              <span className="time">{time12(a.startAt)}</span>
-              <div className="who">
-                <div className="strong">{a.patient.name}</div>
-                <div className="muted small">{[a.patient.phone, personLine(a.patient), a.patient.bookedBy ? `booked by ${a.patient.bookedBy}` : "", a.reason].filter(Boolean).join(", ")}</div>
-              </div>
-              {showDoctor && <span className="doc">Dr {a.doctor.name}</span>}
-              <span className="state">
-                {lateBy >= 5 ? <StatusBadge status="late" label={lateBy < 120 ? `${lateBy} min late` : "Not arrived"} />
-                  : a.status === "checked_in" && a.checkedInAt && isToday ? <StatusBadge status="checked_in" label={`Waiting ${Math.max(0, minutesSince(a.checkedInAt))} min`} />
-                    : a.status === "booked" ? <span className="muted small">{SOURCE_LABEL[a.source] === "App" ? "Booked in app" : `${SOURCE_LABEL[a.source]} booking`}</span>
-                      : <StatusBadge status={a.status} />}
-              </span>
-              <div className="do">
-                {next(a, isToday)}
-                <Menu label={`More for ${a.patient.name}`} items={more(a, isToday)} />
-              </div>
-            </div>
-          );
-        })}
+      <div className="card queue-card">
+        <table className="queue">
+          <thead><tr><th>Token</th><th>Patient</th>{showDoctor && <th>Doctor</th>}<th>Time</th><th>Status</th><th><span className="sr-only">Next step</span></th></tr></thead>
+          <tbody>
+            {list.map((a) => {
+              const isToday = a.startAt.slice(0, 10) === today;
+              const lateBy = isToday && a.status === "booked" ? minutesSince(a.startAt) : 0;
+              return (
+                <tr key={a.id}>
+                  <td className="q-token"><Token no={a.tokenNo} status={a.status} /></td>
+                  <td className="q-who"><div className="strong">{a.patient.name}</div><div className="muted small num">{a.patient.phone}</div></td>
+                  {showDoctor && <td className="q-doc">Dr {a.doctor.name}</td>}
+                  <td className="q-time num">{time12(a.startAt)}</td>
+                  <td className="q-state">
+                    {a.status === "booked" ? <span className={lateBy >= 5 ? "danger-text strong" : "muted"}>{lateBy >= 5 ? "Late" : "Not here yet"}</span>
+                      : a.status === "checked_in" && a.checkedInAt && isToday ? <StatusBadge status="waiting" label={`Waiting ${Math.max(0, minutesSince(a.checkedInAt))} min`} />
+                        : <StatusBadge status={a.status} />}
+                  </td>
+                  <td className="q-do"><div>{next(a, isToday)}<Menu label={`More for ${a.patient.name}`} items={more(a, isToday)} /></div></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
       {fee && <FeeDialog visit={fee} onClose={() => setFee(null)} onSaved={onChanged} />}
       {moving && <MoveDialog visit={moving} onClose={() => setMoving(null)} onMoved={onChanged} />}

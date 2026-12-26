@@ -143,7 +143,7 @@ const docDay = (await call('GET', `/appointments/day?date=${dayA}`, { token: drA
 ok(docDay.length > 0 && docDay.every((a) => a.doctor.id === ayesha.id), "Dr Ayesha sees only her own day's list");
 const hoursRes = await call('PUT', `/doctors/${ayesha.id}/hours`, {
   token: drAyesha,
-  body: { hours: [1, 2, 3, 4, 6].map((d) => ({ weekday: d, startTime: '09:00', endTime: '13:00' })) },
+  body: { hours: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, startTime: '09:00', endTime: '13:00' })) },
 });
 ok(hoursRes.status === 200 && hoursRes.data.bookingsOutsideNewHours.length >= 1, 'dropping evening hours lists evening bookings to call', hoursRes.data.bookingsOutsideNewHours);
 const otherDoc = await call('PUT', `/doctors/${sana.id}/hours`, { token: drAyesha, body: { hours: [] } });
@@ -271,5 +271,14 @@ const both = (await call('GET', '/notifications/mine', { token: ahmed })).data;
 ok(both.length > 3 && both.every((n) => isUrdu(n.messageUr) && !/undefined|null|NaN/.test(n.message + n.messageUr)), 'every patient message exists in both languages', both.find((n) => !isUrdu(n.messageUr)));
 const urduUser = await call('PATCH', '/auth/me', { token: ahmed, body: { lang: 'ur' } });
 ok(urduUser.data.lang === 'ur', "the patient's language is remembered");
+
+// 18. The front desk registers someone without booking
+const fresh = `0345${String(Date.now()).slice(-7)}`;
+const reg = await call('POST', '/patients', { token: desk, body: { name: 'Sadia Noreen', phone: fresh, birthYear: 1988, gender: 'female' } });
+ok(reg.status === 201 && reg.data.name === 'Sadia Noreen' && reg.data.family.length === 0, 'the front desk adds a new patient on their own', reg.data);
+const twice = await call('POST', '/patients', { token: desk, body: { name: 'Somebody Else', phone: `+92${fresh.slice(1)}` } });
+ok(twice.status === 400 && twice.data.message.includes('Sadia Noreen'), 'the same number written another way is not registered twice', twice.data);
+ok((await call('POST', '/patients', { token: desk, body: { name: 'No Phone' } })).status === 400, 'a phone number is needed');
+ok((await call('POST', '/patients', { token: drAyesha, body: { name: 'X Y', phone: '03001230000' } })).status === 403, "doctors can't register patients");
 
 console.log(`\nAll ${passed} checks passed (today is ${today}).`);

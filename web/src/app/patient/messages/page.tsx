@@ -22,7 +22,7 @@ export default function MessagesPage() {
 
   return (
     <Shell roles={["patient"]} title={t("Messages")}>
-      <div className="card" style={{ maxWidth: 720 }}>
+      <div className="card">
         {error ? <Notice kind="error">{error}</Notice> : !list ? <Loading /> : list.length === 0 ? <Empty title={t("No messages yet")}>{t("Confirmations, reminders and queue updates show here.")}</Empty> : (
           <div className="list">
             {list.map((n) => (

@@ -12,11 +12,11 @@ export function BrandMark({ size = 34, onInk }: { size?: number; onInk?: boolean
   );
 }
 
-export function Brand({ onInk, href = "/" }: { onInk?: boolean; href?: string }) {
+export function Brand({ onInk, href = "/", name = CLINIC_NAME }: { onInk?: boolean; href?: string; name?: string }) {
   return (
     <Link href={href} className="brand">
       <BrandMark onInk={onInk} />
-      {CLINIC_NAME}
+      <span className="nav-label">{name}</span>
     </Link>
   );
 }

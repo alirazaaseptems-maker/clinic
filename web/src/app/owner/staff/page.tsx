@@ -2,6 +2,7 @@
 
 import { KeyRound, Pencil, Power, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { Select } from "@/components/Select";
 import { Shell } from "@/components/Shell";
 import { Confirm, Dialog, Loading, Menu, Notice, StatusBadge, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -39,7 +40,7 @@ function StaffDialog({ doctor, onClose, onSaved }: { doctor?: StaffRow; onClose:
       <form className="form" onSubmit={save}>
         {!doctor && (
           <div className="field"><label htmlFor="s-role">Their job</label>
-            <select id="s-role" value={f.role} onChange={set("role")}><option value="doctor">Doctor</option><option value="reception">Front desk</option><option value="owner">Owner (sees everything except doctors&apos; private findings)</option></select>
+            <Select id="s-role" value={f.role} onChange={(role) => setF({ ...f, role })} options={[{ value: "doctor", label: "Doctor", hint: "Sees their own patients and writes notes" }, { value: "reception", label: "Front desk", hint: "Books, checks in and takes fees" }, { value: "owner", label: "Owner", hint: "Sees everything except doctors' private findings" }]} />
           </div>
         )}
         <div className="field"><label htmlFor="s-name">Name{f.role === "doctor" ? ", without Dr" : ""}</label><input id="s-name" minLength={2} maxLength={120} value={f.name} onChange={set("name")} required /></div>
@@ -55,7 +56,7 @@ function StaffDialog({ doctor, onClose, onSaved }: { doctor?: StaffRow; onClose:
             <div className="two">
               <div className="field"><label htmlFor="s-room">Room</label><input id="s-room" maxLength={60} placeholder="Room 1" value={f.room} onChange={set("room")} /></div>
               <div className="field"><label htmlFor="s-fee">Fee in rupees</label><input id="s-fee" type="number" min={0} max={1000000} value={f.feePkr} onChange={set("feePkr")} /></div>
-              {!doctor && <div className="field"><label htmlFor="s-len">One visit takes</label><select id="s-len" value={f.slotMinutes} onChange={set("slotMinutes")}>{[10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></div>}
+              {!doctor && <div className="field"><label htmlFor="s-len">One visit takes</label><Select id="s-len" value={f.slotMinutes} onChange={(slotMinutes) => setF({ ...f, slotMinutes })} options={[10, 15, 20, 30, 45, 60].map((m) => ({ value: String(m), label: `${m} minutes` }))} /></div>}
             </div>
           </>
         )}
@@ -114,11 +115,11 @@ export default function StaffPage() {
     <Shell roles={["owner"]} title="Team" actions={<button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={20} aria-hidden />Add someone</button>}>
       {error && <Notice kind="error">{error}</Notice>}
       {!data ? <Loading /> : (
-        <div className="stack">
+        <div className="team">
           {(["doctor", "reception", "owner"] as const).map((role) => {
             const list = data.filter((s) => s.role === role);
             return list.length > 0 && (
-              <section key={role} className="card">
+              <section key={role} className={`card team-${role}`}>
                 <h2 style={{ marginBottom: 12 }}>{role === "doctor" ? "Doctors" : role === "owner" ? "Owners" : ROLE[role]}</h2>
                 <div className="list">
                   {list.map((s) => (

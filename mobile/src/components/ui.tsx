@@ -1,6 +1,6 @@
-import { AlertCircle, CheckCircle2, Info, X, type LucideIcon } from 'lucide-react-native';
-import { Children, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { AlertCircle, Check, CheckCircle2, ChevronDown, Info, X, type LucideIcon } from 'lucide-react-native';
+import { Children, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { activeLang, t } from '../lang';
 import { colors, fonts, radius, urduFonts } from '../theme';
@@ -155,22 +155,82 @@ export function Page({ title, children, onRefresh, scrollRef }: { title: string;
   );
 }
 
-/** Slides up over the page for one short task. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/**
+ * Slides up over the page for one short task. The title and the buttons (footer)
+ * stay in place while the middle scrolls.
+ */
+export function Sheet({ title, lead, onClose, children, footer }: { title: string; lead?: string; onClose: () => void; children?: ReactNode; footer?: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const up = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled().catch(() => false).then((still) => {
+      if (live) Animated.timing(up, { toValue: 1, duration: still ? 0 : 240, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
+    });
+    return () => { live = false; };
+  }, [up]);
   return (
-    <Modal animationType="slide" transparent onRequestClose={onClose}>
+    <Modal animationType="fade" transparent statusBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.sheetWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={t('Close')} />
-        <View style={[styles.sheet, direction()]}>
+        <Animated.View accessibilityViewIsModal style={[styles.sheet, direction(), { transform: [{ translateY: up.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }] }]}>
+          <View style={styles.grip} />
           <View style={styles.sheetHead}>
-            <T kind="h2" style={{ flex: 1 }}>{title}</T>
-            <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('Close')}><X size={26} color={colors.primary} /></Pressable>
+            <View style={{ flex: 1 }}>
+              <T kind="h2" style={{ fontSize: 21, lineHeight: 27 }}>{title}</T>
+              {lead && <T color={colors.muted}>{lead}</T>}
+            </View>
+            <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('Close')} style={styles.close}><X size={22} color={colors.text} /></Pressable>
           </View>
-          <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 18, paddingBottom: 20 + insets.bottom }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
-        </View>
+          {children && <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 18, paddingBottom: footer ? 20 : 20 + insets.bottom }} keyboardShouldPersistTaps="handled">{children}</ScrollView>}
+          {footer && <View style={[styles.sheetFoot, { paddingBottom: 16 + insets.bottom }]}>{footer}</View>}
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+/** Asks before something that can't be undone. */
+export function ConfirmSheet({ title, body, yes, no, onYes, onClose }: { title: string; body: string; yes: string; no: string; onYes: () => Promise<unknown>; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Sheet title={title} onClose={onClose} footer={
+      <>
+        <Button title={yes} kind="danger" loading={busy} onPress={async () => { setBusy(true); await onYes(); onClose(); }} />
+        <Button title={no} kind="secondary" onPress={onClose} />
+      </>
+    }>
+      <T>{body}</T>
+    </Sheet>
+  );
+}
+
+/** A dropdown that opens as a list from the bottom of the screen, within reach of a thumb. */
+export function Select<V extends string>({ label, value, onChange, options }: { label: string; value: V; onChange: (v: V) => void; options: [V, string][] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <T kind="strong">{label}</T>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: options.find(([v]) => v === value)?.[1] }} accessibilityState={{ expanded: open }} onPress={() => { Keyboard.dismiss(); setOpen(true); }} style={[styles.input, styles.select, open && { borderColor: colors.primary }]}>
+        <T style={{ flex: 1, fontSize: 17 }}>{options.find(([v]) => v === value)?.[1] ?? t('Choose')}</T>
+        <ChevronDown size={20} color={colors.muted} />
+      </Pressable>
+      {open && (
+        <Sheet title={label} onClose={() => setOpen(false)}>
+          <View style={{ gap: 2 }}>
+            {options.map(([v, name]) => {
+              const on = v === value;
+              return (
+                <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => { onChange(v); setOpen(false); }} style={({ pressed }) => [styles.option, (on || pressed) && { backgroundColor: colors.primarySoft }]}>
+                  <T kind={on ? 'strong' : 'body'} color={on ? colors.primary : colors.text} style={{ flex: 1, fontSize: 17 }}>{name}</T>
+                  {on && <Check size={21} color={colors.primary} />}
+                </Pressable>
+              );
+            })}
+          </View>
+        </Sheet>
+      )}
+    </View>
   );
 }
 
@@ -196,6 +256,11 @@ const styles = StyleSheet.create({
   input: { fontFamily: fonts.regular, minHeight: 52, borderWidth: 1, borderColor: colors.lineStrong, borderRadius: radius.control, paddingHorizontal: 14, fontSize: 17, color: colors.text, backgroundColor: colors.surface },
   page: { padding: 18, paddingBottom: 40, gap: 20 },
   sheetWrap: { flex: 1, backgroundColor: 'rgba(15,28,66,0.5)' },
+  select: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 14, borderRadius: 12 },
+  grip: { width: 44, height: 5, borderRadius: 3, backgroundColor: colors.line, alignSelf: 'center', marginTop: 10 },
+  close: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sunken, alignItems: 'center', justifyContent: 'center' },
+  sheetFoot: { gap: 10, paddingHorizontal: 20, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.line },
   sheet: { maxHeight: '90%', backgroundColor: colors.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22 },
-  sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 20, paddingBottom: 14 },
+  sheetHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 20, paddingTop: 12, paddingBottom: 14 },
 });

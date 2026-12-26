@@ -1,11 +1,11 @@
 import { list, t, tx } from '../lang';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { api, type MyVisit, type MyVisits, type QueuePlace, type WaitlistEntry } from '../api';
 import { DayPicker, SlotPicker } from '../components/pickers';
 import { Token } from '../components/Token';
 import { OfferCard, TurnCard } from '../components/TurnCard';
-import { Button, Card, Empty, Loading, Notice, Page, Rich, Segmented, Sheet, T, Typed } from '../components/ui';
+import { Button, Card, ConfirmSheet, Empty, Loading, Notice, Page, Rich, Segmented, Sheet, T, Typed } from '../components/ui';
 import { dayLabel, longDay, nowLocal, relativeDay, STATUS_LABEL, time12 } from '../format';
 import { colors } from '../theme';
 import { useLive } from '../useLive';
@@ -33,13 +33,12 @@ function MoveSheet({ visit, onClose, onMoved }: { visit: MyVisit; onClose: () =>
     }
   }
   return (
-    <Sheet title={t('Change the time')} onClose={onClose}>
+    <Sheet title={t('Change the time')} onClose={onClose} footer={<Button title={to ? t('Move to {day}, {time}', { day: dayLabel(to), time: time12(to) }) : t('Pick a new time')} disabled={!to} loading={busy} onPress={move} />}>
       <Rich text={t('Now: **{day} at {time}** with Dr {doctor}. This time is kept until you confirm a new one.', { day: longDay(visit.startAt), time: time12(visit.startAt), doctor: visit.doctor.name })} />
       <DayPicker doctorId={visit.doctor.id} value={date} refreshKey={refresh} onChange={(d) => { setDate(d); setTo(null); }} />
       {date && <SlotPicker doctorId={visit.doctor.id} date={date} value={to} onChange={setTo} refreshKey={refresh} onLoaded={(s) => setCount(s.length)} />}
       {count === 0 && <Notice kind="info">{t('No free times on this day. Try another one.')}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
-      <Button title={to ? t('Move to {day}, {time}', { day: dayLabel(to), time: time12(to) }) : t('Pick a new time')} disabled={!to} loading={busy} onPress={move} />
     </Sheet>
   );
 }
@@ -53,6 +52,7 @@ export function VisitsScreen({ onBook }: { onBook: (doctorId?: number, memberId?
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [moving, setMoving] = useState<MyVisit | null>(null);
+  const [cancelling, setCancelling] = useState<MyVisit | null>(null);
   const reload = () => Promise.all([visits.reload(), queue.reload(), waitlist.reload()]);
 
   async function run(fn: () => Promise<unknown>, done: string) {
@@ -65,12 +65,6 @@ export function VisitsScreen({ onBook }: { onBook: (doctorId?: number, memberId?
     }
     reload();
   }
-  const cancel = (v: MyVisit) =>
-    Alert.alert('Cancel this visit?', t('{name} with Dr {doctor}, {day} at {time}. Someone else will be able to take this time.', { name: v.patient.name, doctor: v.doctor.name, day: longDay(v.startAt), time: time12(v.startAt) }), [
-      { text: t('Keep it'), style: 'cancel' },
-      { text: t('Cancel visit'), style: 'destructive', onPress: () => run(() => api(`/appointments/${v.id}/cancel`, { method: 'PATCH' }), t('Visit cancelled')) },
-    ]);
-
   const data = visits.data;
   const inClinic = (queue.data ?? []).filter((q) => q.appointment.status !== 'booked');
   const upcoming = (data?.upcoming ?? []).filter((v) => v.status === 'booked');
@@ -101,7 +95,7 @@ export function VisitsScreen({ onBook }: { onBook: (doctorId?: number, memberId?
               {v.startAt <= nowLocal() ? <T color={colors.muted}>{t("This time has started. If you're on your way, call the clinic.")}</T> : (
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <Button title={t('Change time')} kind="secondary" style={{ flex: 1, minHeight: 46 }} onPress={() => { setMsg(null); setMoving(v); }} />
-                  <Button title={t('Cancel')} kind="plain" style={{ minHeight: 46 }} onPress={() => cancel(v)} />
+                  <Button title={t('Cancel')} kind="plain" style={{ minHeight: 46 }} onPress={() => { setMsg(null); setCancelling(v); }} />
                 </View>
               )}
             </Card>
@@ -129,6 +123,14 @@ export function VisitsScreen({ onBook }: { onBook: (doctorId?: number, memberId?
           {v.followUpDate && <View style={{ gap: 8 }}><Rich text={t('Follow-up around **{day}**.', { day: longDay(v.followUpDate) })} /><Button title={t('Book the follow-up')} kind="secondary" style={{ minHeight: 46 }} onPress={() => onBook(v.doctor.id, v.patient.familyMemberId)} /></View>}
         </Card>
       ))}
+      {cancelling && (
+        <ConfirmSheet
+          title={t('Cancel this visit?')}
+          body={t('{name} with Dr {doctor}, {day} at {time}. Someone else will be able to take this time.', { name: cancelling.patient.name, doctor: cancelling.doctor.name, day: longDay(cancelling.startAt), time: time12(cancelling.startAt) })}
+          yes={t('Cancel visit')} no={t('Keep it')} onClose={() => setCancelling(null)}
+          onYes={() => run(() => api(`/appointments/${cancelling.id}/cancel`, { method: 'PATCH' }), t('Visit cancelled'))}
+        />
+      )}
       {moving && <MoveSheet visit={moving} onClose={() => setMoving(null)} onMoved={(text) => { setMsg({ kind: 'success', text }); reload(); }} />}
     </Page>
   );

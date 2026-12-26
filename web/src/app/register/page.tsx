@@ -8,7 +8,7 @@ import { AuthFrame } from "@/components/AuthFrame";
 import { PasswordField } from "@/components/PasswordField";
 import { Notice } from "@/components/ui";
 import { ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { afterSignIn, useAuth } from "@/lib/auth";
 
 export default function RegisterPage() {
   const { signIn } = useAuth();
@@ -27,7 +27,7 @@ export default function RegisterPage() {
     setError(null);
     try {
       await signIn("/auth/register", { name: name.trim(), phone, password, lang: activeLang(), ...(needsCode ? { code } : {}) });
-      router.replace("/patient");
+      router.replace(afterSignIn("patient"));
     } catch (err) {
       if (err instanceof ApiError && err.needsCode) setNeedsCode(true);
       else setError((err as Error).message);

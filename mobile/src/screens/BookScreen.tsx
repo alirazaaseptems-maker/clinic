@@ -1,13 +1,13 @@
 import { list, t, tx } from '../lang';
 import { Plus } from 'lucide-react-native';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Pressable, View } from 'react-native';
 import { api, type Appointment, type Doctor, type FamilyMember } from '../api';
 import { useAuth } from '../auth';
 import { DayPicker, SlotPicker } from '../components/pickers';
 import { AddFamilySheet } from '../components/PersonForm';
 import { Slip } from '../components/Token';
-import { Button, Card, Chip, Empty, Field, Loading, Notice, Page, Rich, T } from '../components/ui';
+import { Button, Card, Chip, Empty, Field, Loading, Notice, Page, Rich, Sheet, T } from '../components/ui';
 import { daysLine, longDay, rs, time12 } from '../format';
 import { colors } from '../theme';
 import { useLive } from '../useLive';
@@ -30,20 +30,12 @@ export function BookScreen({ start, onDone }: { start: { doctorId?: number; memb
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const doctor = doctors.data?.find((d) => d.id === doctorId) ?? null;
   const member = family.data?.find((m) => m.id === memberId) ?? null;
   const dayKey = `${doctorId}|${date}`;
   const full = count?.key === dayKey && count.n === 0;
   const who = memberId ? { familyMemberId: memberId } : {};
-
-  // Once a time is picked, bring the confirm button into view.
-  useEffect(() => {
-    if (!startAt) return;
-    const t = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80);
-    return () => clearTimeout(t);
-  }, [startAt]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -52,7 +44,6 @@ export function BookScreen({ start, onDone }: { start: { doctorId?: number; memb
       await fn();
     } catch (e) {
       setError((e as Error).message);
-      setStartAt(null);
       setRefresh((n) => n + 1);
     }
     setBusy(false);
@@ -82,7 +73,7 @@ export function BookScreen({ start, onDone }: { start: { doctorId?: number; memb
   }
 
   return (
-    <Page key="book" title={t('Book a visit')} scrollRef={scroll}>
+    <Page key="book" title={t('Book a visit')}>
       <Step title={t('Who is the visit for?')}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Chip label={t('Me')} selected={!memberId} onPress={() => setMemberId(null)} />
@@ -111,17 +102,17 @@ export function BookScreen({ start, onDone }: { start: { doctorId?: number; memb
             : <Card style={{ gap: 12 }}><Rich text={t("**This day is full.** Join the waitlist and we'll offer you the first time that opens, or pick another day.")} /><Button title={t('Join the waitlist')} loading={busy} onPress={join} /></Card>)}
         </Step>
       )}
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && !startAt && <Notice kind="error">{error}</Notice>}
       {doctor && startAt && (
-        <Card style={{ gap: 16 }}>
-          <View>
+        <Sheet title={t('Your booking')} onClose={() => { setStartAt(null); setError(null); }} footer={<Button title={t('Confirm booking')} loading={busy} onPress={book} />}>
+          <View style={{ backgroundColor: colors.primarySoft, borderRadius: 14, padding: 16, gap: 2 }}>
             <T kind="h2">{t('{day} at {time}', { day: longDay(startAt), time: time12(startAt) })}</T>
             <T>{t('{name} with Dr {doctor}', { name: member?.name ?? user?.name ?? '', doctor: doctor.name })}</T>
             {doctor.feePkr ? <T color={colors.muted}>{t('{amount}, paid at the clinic', { amount: rs(doctor.feePkr) })}</T> : null}
           </View>
           <Field label={t('Reason for the visit')} hint={t('Optional. Only the clinic sees this.')} placeholder={t('Fever for 3 days')} value={reason} onChangeText={setReason} maxLength={255} />
-          <Button title={t('Confirm booking')} loading={busy} onPress={book} />
-        </Card>
+          {error && <Notice kind="error">{error}</Notice>}
+        </Sheet>
       )}
       {adding && <AddFamilySheet onClose={() => setAdding(false)} onAdded={(m) => { family.reload(); setMemberId(m.id); }} />}
     </Page>

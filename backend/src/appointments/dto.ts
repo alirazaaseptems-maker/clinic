@@ -112,6 +112,17 @@ export class PatientDto extends PersonDto {
   phone?: string;
 }
 
+/** The front desk registers someone who has no visit yet. */
+export class NewPatientDto extends PersonDto {
+  @IsString()
+  @Length(2, 120)
+  declare name: string;
+
+  @CleanPhone()
+  @Matches(PHONE_PATTERN, { message: 'Enter a valid phone number, e.g. 03001234567' })
+  phone: string;
+}
+
 export class FamilyMemberDto extends PersonDto {
   @IsString()
   @Length(2, 120)

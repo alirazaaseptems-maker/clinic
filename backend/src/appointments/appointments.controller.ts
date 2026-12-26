@@ -4,7 +4,7 @@ import type { AuthUser } from '../common/roles.js';
 import { isValidDate, todayLocal } from '../common/time.js';
 import { WaitlistService } from '../waitlist/waitlist.service.js';
 import { AppointmentsService, view } from './appointments.service.js';
-import { BookDto, DeskBookDto, FamilyMemberDto, NoteDto, PatientDto, PaymentDto, RescheduleDto, StatusDto } from './dto.js';
+import { BookDto, DeskBookDto, FamilyMemberDto, NoteDto, NewPatientDto, PatientDto, PaymentDto, RescheduleDto, StatusDto } from './dto.js';
 import { PatientsService } from './patients.service.js';
 
 @Controller('appointments')
@@ -150,6 +150,12 @@ export class PatientsController {
   @Get()
   list(@Query('q') q = '') {
     return this.patients.list(q.trim());
+  }
+
+  @Roles('reception', 'owner')
+  @Post()
+  create(@Body() dto: NewPatientDto) {
+    return this.patients.create(dto);
   }
 
   @Roles('reception', 'owner')

@@ -4,7 +4,10 @@ import { t, tx } from "@/lib/lang";
 import { useState, type FormEvent } from "react";
 import { api, type FamilyMember, type Gender } from "@/lib/api";
 import { todayLocal } from "@/lib/format";
+import { Select } from "./Select";
 import { Dialog, useToast } from "./ui";
+
+const RELATIONS = ["Child", "Wife", "Husband", "Mother", "Father", "Brother or sister", "Grandparent", "Other"];
 
 export interface Person {
   name: string;
@@ -29,12 +32,12 @@ export function PersonFields({ value, onChange, idPrefix }: { value: Person; onC
         </div>
         <div className="field">
           <label htmlFor={`${idPrefix}-gender`}>{t("Gender")}</label>
-          <select id={`${idPrefix}-gender`} value={value.gender} onChange={(e) => onChange({ ...value, gender: e.target.value as Gender | "" })}>
-            <option value="">{t("Prefer not to say")}</option>
-            <option value="female">{t("Female")}</option>
-            <option value="male">{t("Male")}</option>
-            <option value="other">{t("Other")}</option>
-          </select>
+          <Select<Gender | ""> id={`${idPrefix}-gender`} value={value.gender} onChange={(gender) => onChange({ ...value, gender })} options={[
+            { value: "", label: t("Prefer not to say") },
+            { value: "female", label: t("Female") },
+            { value: "male", label: t("Male") },
+            { value: "other", label: t("Other") },
+          ]} />
         </div>
       </div>
     </>
@@ -65,9 +68,7 @@ export function AddFamilyDialog({ patientId, onClose, onAdded }: { patientId?: n
         <PersonFields idPrefix="family" value={person} onChange={setPerson} />
         <div className="field">
           <label htmlFor="relation">{t("Relation")}</label>
-          <select id="relation" value={relation} onChange={(e) => setRelation(e.target.value)}>
-            {["Child", "Wife", "Husband", "Mother", "Father", "Brother or sister", "Grandparent", "Other"].map((r) => <option key={r} value={r}>{tx(r)}</option>)}
-          </select>
+          <Select id="relation" value={relation} onChange={setRelation} options={RELATIONS.map((r) => ({ value: r, label: tx(r) }))} />
         </div>
         <div className="dialog-foot">
           <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>

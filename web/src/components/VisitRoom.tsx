@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type VisitDetail } from "@/lib/api";
 import { addDays, longDay, minutesSince, personLine, todayLocal } from "@/lib/format";
 import { useLive } from "@/lib/hooks";
+import { DateField } from "./DateField";
 import { History } from "./History";
 import { Loading, Notice, Slip, useToast } from "./ui";
 
@@ -88,7 +89,7 @@ function Room({ data, waiting, onDone, onSaved }: { data: VisitDetail; waiting: 
   const day = a.startAt.slice(0, 10);
   const custom = note.followUpDate && !FOLLOW_UPS.some(([, d]) => addDays(day, d) === note.followUpDate);
   return (
-    <div className="stack">
+    <div className="visit">
       <section className="card patient-head">
         <Slip no={a.tokenNo} lit={live} />
         <div>
@@ -98,7 +99,7 @@ function Room({ data, waiting, onDone, onSaved }: { data: VisitDetail; waiting: 
           {live && a.startedAt && <p className="muted small">In the room for {Math.max(0, minutesSince(a.startedAt))} min</p>}
         </div>
       </section>
-      <section className="card form">
+      <section className="card form visit-note">
         <div className="between">
           <h2>Visit note</h2>
           <span className="muted small" role="status">{live ? { saved: "Saved", typing: "Saving soon…", saving: "Saving…", failed: "Not saved. Check your connection.", "": "Saves as you type" }[state] : state === "typing" ? "Not saved yet" : ""}</span>
@@ -118,7 +119,7 @@ function Room({ data, waiting, onDone, onSaved }: { data: VisitDetail; waiting: 
           <div className="chips" role="group" aria-labelledby="follow">
             <button type="button" className="chip" aria-pressed={!note.followUpDate} onClick={() => change({ followUpDate: "" })}>Not needed</button>
             {FOLLOW_UPS.map(([label, d]) => <button key={label} type="button" className="chip" aria-pressed={note.followUpDate === addDays(day, d)} onClick={() => change({ followUpDate: addDays(day, d) })}>{label}</button>)}
-            <input type="date" className="input" style={{ width: "auto", minHeight: 44 }} aria-label="Another follow-up date" min={addDays(day, 1)} value={custom ? note.followUpDate : ""} onChange={(e) => change({ followUpDate: e.target.value })} />
+            <DateField chip label="Another follow-up date" placeholder="Another day" min={addDays(day, 1)} value={custom ? note.followUpDate : ""} onChange={(followUpDate) => change({ followUpDate })} />
           </div>
           {note.followUpDate && <span className="muted small">{longDay(note.followUpDate)}</span>}
         </div>
@@ -131,7 +132,7 @@ function Room({ data, waiting, onDone, onSaved }: { data: VisitDetail; waiting: 
           ) : <button type="button" className="btn btn-primary" disabled={busy || state !== "typing"} onClick={saveChanges}>Save changes</button>}
         </div>
       </section>
-      <section className="card">
+      <section className="card visit-past">
         <h2 style={{ marginBottom: 6 }}>Earlier visits</h2>
         {data.history.length === 0 ? <p className="muted">First visit to this clinic.</p> : (
           <History visits={data.history} />

@@ -1,9 +1,10 @@
 "use client";
 
 import { AlertCircle, CheckCircle2, Info, MoreHorizontal, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { STATUS_LABEL } from "@/lib/format";
 import { t, tx } from "@/lib/lang";
+import { Pop } from "./Pop";
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   return <span className={`badge badge-${status}`}>{label ?? tx(STATUS_LABEL[status] ?? status)}</span>;
@@ -69,21 +70,31 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   );
 }
 
-/** Modal built on the browser's own dialog, so focus and Escape work as people expect. Mount it to open it. */
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+/**
+ * Pop-up built on the browser's own dialog, so focus and Escape work as people
+ * expect. The title and the buttons stay in view while the middle scrolls. On a
+ * phone it rises from the bottom. Mount it to open it.
+ */
+export function Dialog({ title, lead, onClose, children, size = "normal" }: { title: string; lead?: ReactNode; onClose: () => void; children: ReactNode; size?: "normal" | "wide" | "full" }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const downOutside = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
   return (
-    <dialog ref={ref} className={wide ? "wide" : undefined} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}>
+    <dialog
+      ref={ref} className={size} aria-label={title}
+      onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }}
+      onPointerDown={(e) => { downOutside.current = e.target === ref.current; }}
+      onClick={(e) => { if (e.target === ref.current && downOutside.current) onClose(); }}
+    >
       <div className="dialog-in">
-        <div className="between" style={{ flexWrap: "nowrap" }}>
-          <h2>{title}</h2>
+        <header className="dialog-head">
+          <div className="grow"><h2>{title}</h2>{lead && <p className="muted">{lead}</p>}</div>
           <button type="button" className="btn btn-plain btn-icon" onClick={onClose} aria-label={t("Close")}><X size={22} aria-hidden /></button>
-        </div>
-        {children}
+        </header>
+        <div className="dialog-body">{children}</div>
       </div>
     </dialog>
   );
@@ -116,35 +127,35 @@ export function Confirm({ title, children, yes, no, danger, onYes, onClose }: { 
 /** The less-used actions for a row. */
 export function Menu({ label, items }: { label: string; items: { label: string; icon?: ReactNode; danger?: boolean; onClick: () => void }[] }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
+  const button = useRef<HTMLButtonElement>(null);
+  const first = useCallback((el: HTMLDivElement | null) => { el?.querySelector("button")?.focus({ preventScroll: true }); }, []);
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Tab") return setOpen(false);
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const all = [...e.currentTarget.querySelectorAll("button")];
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
+  }
   if (!items.length) return null;
   return (
-    <div className="menu" ref={ref}>
-      <button type="button" className="btn btn-plain btn-icon btn-sm" aria-label={label} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+    <>
+      <button ref={button} type="button" className="btn btn-plain btn-icon btn-sm" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <MoreHorizontal size={22} aria-hidden />
       </button>
       {open && (
-        <div className="menu-pop">
-          {items.map((i) => (
-            <button key={i.label} type="button" className={i.danger ? "danger-text" : undefined} onClick={() => { setOpen(false); i.onClick(); }}>
-              {i.icon}
-              {i.label}
-            </button>
-          ))}
-        </div>
+        <Pop anchor={button} onClose={() => setOpen(false)} end>
+          <div className="menu-pop" role="menu" ref={first} onKeyDown={onKey}>
+            {items.map((i) => (
+              <button key={i.label} type="button" role="menuitem" className={i.danger ? "danger-text" : undefined} onClick={() => { setOpen(false); i.onClick(); }}>
+                {i.icon}
+                {i.label}
+              </button>
+            ))}
+          </div>
+        </Pop>
       )}
-    </div>
+    </>
   );
 }
 
@@ -159,13 +170,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setList((l) => [...l.slice(-1), { id, text, error }]);
     setTimeout(() => setList((l) => l.filter((x) => x.id !== id)), error ? 8000 : 4000);
   }, []);
+  // Shown in the browser's top layer, and raised again for each message, so it is never behind a pop-up.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const b = box.current;
+    if (b?.matches(":popover-open")) b.hidePopover();
+    if (list.length) b?.showPopover();
+  }, [list]);
   const [value] = useState(() => ({ ok: (text: string) => push(text, false), fail: (e: unknown) => push((e as Error)?.message || t("Something went wrong. Please try again."), true) }));
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="toasts" aria-live="polite">
+      <div className="toasts" ref={box} popover="manual">
         {list.map((x) => (
-          <div key={x.id} className={`toast ${x.error ? "error" : ""}`}>
+          <div key={x.id} className={`toast ${x.error ? "error" : ""}`} role={x.error ? "alert" : "status"}>
             {x.error ? <AlertCircle size={20} aria-hidden /> : <CheckCircle2 size={20} aria-hidden />}
             {x.text}
           </div>

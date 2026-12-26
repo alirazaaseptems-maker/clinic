@@ -1,12 +1,12 @@
 import { list, t, tx, useLang } from '../lang';
 import { LogOut, Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { api, type FamilyMember, type User } from '../api';
 import { useAuth } from '../auth';
 import { PasswordInput } from '../components/PasswordInput';
 import { AddFamilySheet, personBody, PersonFields, personProblem, type Person } from '../components/PersonForm';
-import { Button, Card, Loading, Notice, Page, Segmented, Sheet, T } from '../components/ui';
+import { Button, Card, ConfirmSheet, Loading, Notice, Page, Segmented, Sheet, T } from '../components/ui';
 import { colors } from '../theme';
 import { useLive } from '../useLive';
 
@@ -28,7 +28,7 @@ function EditSheet({ user, onClose, onSaved }: { user: User; onClose: () => void
       setBusy(false);
     }
   }
-  return <Sheet title={t('My details')} onClose={onClose}><PersonFields value={p} onChange={setP} />{error && <Notice kind="error">{error}</Notice>}<Button title={t('Save details')} loading={busy} onPress={save} /></Sheet>;
+  return <Sheet title={t('My details')} onClose={onClose} footer={<Button title={t('Save details')} loading={busy} onPress={save} />}><PersonFields value={p} onChange={setP} />{error && <Notice kind="error">{error}</Notice>}</Sheet>;
 }
 
 function PasswordSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
@@ -50,11 +50,10 @@ function PasswordSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () 
     }
   }
   return (
-    <Sheet title={t('Change password')} onClose={onClose}>
+    <Sheet title={t('Change password')} onClose={onClose} footer={<Button title={t('Change password')} loading={busy} onPress={save} />}>
       <PasswordInput label={t('Current password')} value={current} onChangeText={setCurrent} />
       <PasswordInput isNew label={t('New password')} hint={t('At least 6 characters')} value={next} onChangeText={setNext} />
       {error && <Notice kind="error">{error}</Notice>}
-      <Button title={t('Change password')} loading={busy} onPress={save} />
     </Sheet>
   );
 }
@@ -64,21 +63,18 @@ export function AccountScreen() {
   const { lang, setLang } = useLang();
   const family = useLive<FamilyMember[]>('/family', 0);
   const [sheet, setSheet] = useState<'edit' | 'password' | 'family' | null>(null);
+  const [removing, setRemoving] = useState<FamilyMember | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
   if (!user) return null;
-  const remove = (m: FamilyMember) =>
-    Alert.alert(t('Remove {name}?', { name: m.name }), t("You won't be able to book for them. Their past visits stay on record."), [
-      { text: t('Keep'), style: 'cancel' },
-      { text: t('Remove'), style: 'destructive', onPress: async () => {
-        try {
-          await api(`/family/${m.id}`, { method: 'DELETE' });
-          setMsg({ kind: 'success', text: t('{name} removed', { name: m.name }) });
-        } catch (e) {
-          setMsg({ kind: 'error', text: (e as Error).message });
-        }
-        family.reload();
-      } },
-    ]);
+  async function remove(m: FamilyMember) {
+    try {
+      await api(`/family/${m.id}`, { method: 'DELETE' });
+      setMsg({ kind: 'success', text: t('{name} removed', { name: m.name }) });
+    } catch (e) {
+      setMsg({ kind: 'error', text: (e as Error).message });
+    }
+    family.reload();
+  }
   return (
     <Page title={t('My account')} onRefresh={family.reload}>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
@@ -105,12 +101,13 @@ export function AccountScreen() {
               <T kind="strong">{m.name}</T>
               <T color={colors.muted}>{list(tx(m.relation), m.age !== null && (m.age < 1 ? t('Under 1 year') : m.age === 1 ? t('1 year') : t('{n} years', { n: m.age })))}</T>
             </View>
-            <Button title={t('Remove')} kind="plain" style={{ minHeight: 44, paddingHorizontal: 8 }} onPress={() => remove(m)} />
+            <Button title={t('Remove')} kind="plain" style={{ minHeight: 44, paddingHorizontal: 8 }} onPress={() => { setMsg(null); setRemoving(m); }} />
           </View>
         ))}
         <Button title={t('Add someone')} kind="secondary" icon={Plus} style={{ minHeight: 46 }} onPress={() => setSheet('family')} />
       </Card>
       <Button title={t('Sign out')} kind="secondary" icon={LogOut} onPress={logout} />
+      {removing && <ConfirmSheet title={t('Remove {name}?', { name: removing.name })} body={t("You won't be able to book for them. Their past visits stay on record.")} yes={t('Remove')} no={t('Keep')} onYes={() => remove(removing)} onClose={() => setRemoving(null)} />}
       {sheet === 'edit' && <EditSheet user={user} onClose={() => setSheet(null)} onSaved={(u) => { setUser(u); setMsg({ kind: 'success', text: t('Details saved') }); }} />}
       {sheet === 'password' && <PasswordSheet onClose={() => setSheet(null)} onSaved={() => setMsg({ kind: 'success', text: t('Password changed. Other devices are signed out.') })} />}
       {sheet === 'family' && <AddFamilySheet onClose={() => setSheet(null)} onAdded={(m) => { family.reload(); setMsg({ kind: 'success', text: t('{name} added', { name: m.name }) }); }} />}

@@ -35,7 +35,7 @@ export function MoveDialog({ visit, onClose, onMoved }: { visit: Appointment; on
   }
 
   return (
-    <Dialog wide title={t("Change {name}'s visit", { name: visit.patient.name })} onClose={onClose}>
+    <Dialog size="wide" title={t("Change {name}'s visit", { name: visit.patient.name })} onClose={onClose}>
       <p><Rich text={t("Now: **{day} at {time}** with Dr {doctor}. This time is kept until you confirm a new one.", { day: longDay(visit.startAt), time: time12(visit.startAt), doctor: visit.doctor.name })} /></p>
       <DateStrip doctorId={visit.doctor.id} value={date} refreshKey={refresh} onChange={(d) => { setDate(d); setTo(null); }} />
       {date && <SlotGrid doctorId={visit.doctor.id} date={date} value={to} onChange={setTo} refreshKey={refresh} onLoaded={(s) => setCount(s.length)} />}

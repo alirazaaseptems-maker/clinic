@@ -47,7 +47,7 @@ export default function OwnerOverview() {
 
   return (
     <Shell roles={["owner"]} title={date === today ? "Today at the clinic" : longDay(date)} actions={<DayNav date={date} onChange={setDate} />}>
-      <div className="stack-lg">
+      <div className="stack">
         {(report.error || week.error) && <Notice kind="error">{report.error ?? week.error}</Notice>}
         {!t ? <Loading rows={2} /> : (
           <div className="figures">
@@ -57,6 +57,7 @@ export default function OwnerOverview() {
             <div className="figure"><span>Missed or cancelled</span><b className="num">{t.noShows + t.cancelled}</b><span className="muted">{t.noShows} missed, {t.cancelled} cancelled</span></div>
           </div>
         )}
+        <div className="split">
         <section className="card stack">
           <div className="between">
             <Segmented label="Period" value={String(days)} onChange={(v) => setDays(v === "7" ? 7 : 30)} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }]} />
@@ -72,6 +73,14 @@ export default function OwnerOverview() {
             }))} />
           )}
         </section>
+        <section className="card stack">
+          <div className="between">
+            <div><h2>Morning message</h2><p className="muted">Sent to you every day, normally at 8:00 AM.</p></div>
+            <button className="btn btn-sm" onClick={send}><Send size={17} aria-hidden />Send it now</button>
+          </div>
+          {morning.data && <p className="prewrap">{morning.data.text}</p>}
+        </section>
+        </div>
         <section className="card" style={{ padding: 0 }}>
           <h2 style={{ padding: "20px 20px 8px" }}>By doctor</h2>
           {report.data && report.data.doctors.length === 0 ? <Empty title="No doctor works on this day" /> : (
@@ -91,13 +100,6 @@ export default function OwnerOverview() {
               </table>
             </div>
           )}
-        </section>
-        <section className="card stack">
-          <div className="between">
-            <div><h2>Morning message</h2><p className="muted">Sent to you every day at the time set for the clinic, normally 8:00 AM.</p></div>
-            <button className="btn btn-sm" onClick={send}><Send size={17} aria-hidden />Send it now</button>
-          </div>
-          {morning.data && <p className="prewrap">{morning.data.text}</p>}
         </section>
       </div>
     </Shell>
