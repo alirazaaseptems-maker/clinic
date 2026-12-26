@@ -1,65 +1,48 @@
 "use client";
 
+import { t } from "@/lib/lang";
 import { useEffect, useState } from "react";
 import { api, type Slot } from "@/lib/api";
 import { time12 } from "@/lib/format";
+import { Loading, Notice } from "./ui";
 
-/** Free slots for a doctor on a day. Taken slots never show, so they can't be picked. */
-export function SlotGrid({
-  doctorId,
-  date,
-  value,
-  onChange,
-  refreshKey,
-  onLoaded,
-}: {
-  doctorId: number;
-  date: string;
-  value: string | null;
-  onChange: (startAt: string) => void;
-  refreshKey?: number;
-  onLoaded?: (slots: Slot[]) => void;
-}) {
-  const key = `${doctorId}|${date}|${refreshKey ?? 0}`;
-  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[] } | null>(null);
+/** Free times for a doctor on a day. Taken times never show, so they can't be picked. */
+export function SlotGrid({ doctorId, date, value, onChange, refreshKey = 0, desk, onLoaded }: { doctorId: number; date: string; value: string | null; onChange: (startAt: string) => void; refreshKey?: number; desk?: boolean; onLoaded?: (slots: Slot[]) => void }) {
+  const key = `${doctorId}|${date}|${refreshKey}`;
+  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[] | null } | null>(null);
   useEffect(() => {
-    api<Slot[]>(`/doctors/${doctorId}/slots?date=${date}`)
-      .then((s) => {
-        setLoaded({ key, slots: s });
-        onLoaded?.(s);
+    let old = false;
+    api<Slot[]>(`/doctors/${doctorId}/${desk ? "desk-slots" : "slots"}?date=${date}`)
+      .then((slots) => {
+        if (old) return;
+        setLoaded({ key, slots });
+        onLoaded?.(slots);
       })
-      .catch(() => setLoaded({ key, slots: [] }));
+      .catch(() => { if (!old) setLoaded({ key, slots: null }); });
+    return () => { old = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, desk]);
 
-  const slots = loaded && loaded.key === key ? loaded.slots : null;
-  if (slots === null) return <p className="muted">Loading times…</p>;
-  if (slots.length === 0) return null;
-
-  const morning = slots.filter((s) => Number(s.startAt.slice(11, 13)) < 12);
-  const afternoon = slots.filter((s) => Number(s.startAt.slice(11, 13)) >= 12 && Number(s.startAt.slice(11, 13)) < 17);
-  const evening = slots.filter((s) => Number(s.startAt.slice(11, 13)) >= 17);
-
+  if (loaded?.key !== key) return <Loading rows={2} />;
+  if (!loaded.slots) return <Notice kind="error">{t("The times didn't load. Check your connection and pick the day again.")}</Notice>;
+  const hour = (s: Slot) => Number(s.startAt.slice(11, 13));
+  const groups: [string, Slot[]][] = [
+    [t("Morning"), loaded.slots.filter((s) => hour(s) < 12)],
+    [t("Afternoon"), loaded.slots.filter((s) => hour(s) >= 12 && hour(s) < 17)],
+    [t("Evening"), loaded.slots.filter((s) => hour(s) >= 17)],
+  ];
   return (
-    <div className="slot-groups">
-      {[
-        ["Morning", morning],
-        ["Afternoon", afternoon],
-        ["Evening", evening],
-      ].map(([label, list]) =>
-        (list as Slot[]).length ? (
-          <div key={label as string}>
-            <h4 className="slot-group-label">{label as string}</h4>
-            <div className="slots">
-              {(list as Slot[]).map((s) => (
-                <button key={s.startAt} className={`slot ${value === s.startAt ? "selected" : ""}`} aria-pressed={value === s.startAt} onClick={() => onChange(s.startAt)}>
-                  {time12(s.startAt)}
-                </button>
-              ))}
-            </div>
+    <div>
+      {groups.filter(([, list]) => list.length).map(([label, list]) => (
+        <div key={label} className="slot-group">
+          <h3>{label}</h3>
+          <div className="slots">
+            {list.map((s) => (
+              <button key={s.startAt} type="button" className="slot" aria-pressed={value === s.startAt} onClick={() => onChange(s.startAt)}>{time12(s.startAt)}</button>
+            ))}
           </div>
-        ) : null,
-      )}
+        </div>
+      ))}
     </div>
   );
 }

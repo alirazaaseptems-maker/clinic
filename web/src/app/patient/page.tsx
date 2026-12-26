@@ -1,150 +1,93 @@
 "use client";
 
+import { Rich } from "@/lib/i18n";
+import { list, t, tx } from "@/lib/lang";
+import { CalendarPlus, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { DateStrip } from "@/components/DateStrip";
-import { DoctorPicker } from "@/components/DoctorPicker";
+import { doctorState } from "@/components/AuthFrame";
+import { OfferCard, TurnCard } from "@/components/PatientCards";
 import { Shell } from "@/components/Shell";
-import { SlotGrid } from "@/components/SlotGrid";
-import { Empty, Notice } from "@/components/ui";
-import { api, type Appointment, type Doctor, type Slot } from "@/lib/api";
-import { longDay, time12, todayLocal } from "@/lib/format";
+import { Empty, Loading, Notice, Token } from "@/components/ui";
+import type { DisplayDoctor, MyVisit, QueuePlace, WaitlistEntry } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { addDays, longDay, relativeDay, time12, todayLocal } from "@/lib/format";
+import { useLive } from "@/lib/hooks";
 
-export default function BookPage() {
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [doctorId, setDoctorId] = useState<number | null>(null);
-  const [date, setDate] = useState(todayLocal());
-  const [startAt, setStartAt] = useState<string | null>(null);
-  const [reason, setReason] = useState("");
-  const [slotCount, setSlotCount] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [booked, setBooked] = useState<Appointment | null>(null);
-  const [waitlisted, setWaitlisted] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refresh, setRefresh] = useState(0);
+export default function PatientHome() {
+  const { user } = useAuth();
+  const on = user?.role === "patient";
+  const visits = useLive<{ upcoming: MyVisit[]; past: MyVisit[] }>(on ? "/appointments/mine" : null, 15);
+  const queue = useLive<QueuePlace[]>(on ? "/queue/mine" : null, 10);
+  const waitlist = useLive<WaitlistEntry[]>(on ? "/waitlist/mine" : null, 15);
+  const clinic = useLive<{ doctors: DisplayDoctor[] }>("/queue/display", 15);
 
-  useEffect(() => {
-    api<Doctor[]>("/doctors").then(setDoctors).catch((e) => setError(e.message));
-  }, []);
-
-  const doctor = doctors.find((d) => d.id === doctorId) ?? null;
-
-  function pickDoctor(id: number) {
-    setDoctorId(id);
-    setStartAt(null);
-    setWaitlisted(false);
-    setDate(todayLocal());
-  }
-
-  async function confirm() {
-    if (!doctor || !startAt) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const appt = await api<Appointment>("/appointments", { method: "POST", body: { doctorId: doctor.id, startAt, reason: reason || undefined } });
-      setBooked(appt);
-    } catch (e) {
-      setError((e as Error).message);
-      setStartAt(null);
-      setRefresh((n) => n + 1);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function joinWaitlist() {
-    if (!doctor) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api("/waitlist", { method: "POST", body: { doctorId: doctor.id, date } });
-      setWaitlisted(true);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (booked) {
-    return (
-      <Shell roles={["patient"]} title="You're booked">
-        <div className="card stack" style={{ maxWidth: 560 }}>
-          <Notice kind="success">Your visit is confirmed. We&apos;ve sent you a message too.</Notice>
-          <div>
-            <div className="step-label">Doctor</div>
-            <div className="doctor-name">Dr {booked.doctor.name}</div>
-            <div className="muted">{booked.doctor.specialty}{booked.doctor.room ? ` · ${booked.doctor.room}` : ""}</div>
-          </div>
-          <div>
-            <div className="step-label">When</div>
-            <div className="doctor-name">{longDay(booked.startAt)}, {time12(booked.startAt)}</div>
-            <div className="muted">Reference #{booked.id}</div>
-          </div>
-          <p className="muted small" style={{ margin: 0 }}>You&apos;ll get a reminder 24 hours and 1 hour before. If you can&apos;t make it, please cancel so someone on the waitlist can have the slot.</p>
-          <div className="row">
-            <Link className="btn btn-primary" href="/patient/visits">See my visits</Link>
-            <button className="btn" onClick={() => { setBooked(null); setStartAt(null); setReason(""); setRefresh((n) => n + 1); }}>Book another</button>
-          </div>
-        </div>
-      </Shell>
-    );
-  }
+  const today = todayLocal();
+  const reloadAll = () => { visits.reload(); queue.reload(); waitlist.reload(); };
+  const offers = (waitlist.data ?? []).filter((w) => w.status === "offered");
+  const later = (visits.data?.upcoming ?? []).filter((v) => v.startAt.slice(0, 10) > today);
+  // A follow-up the doctor asked for, close to its date and not booked yet.
+  const due = (visits.data?.past ?? []).find(
+    (v) => v.followUpDate && v.followUpDate >= addDays(today, -21) && v.followUpDate <= addDays(today, 14) &&
+      !visits.data!.upcoming.some((u) => u.doctor.id === v.doctor.id && u.patient.familyMemberId === v.patient.familyMemberId),
+  );
 
   return (
-    <Shell roles={["patient"]} title="Book a visit">
-      <div className="stack">
-        {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
-
-        <section>
-          <div className="step-label">1. Choose a doctor</div>
-          {doctors.length ? <DoctorPicker doctors={doctors} value={doctorId} onChange={pickDoctor} /> : <Empty>No doctors are taking bookings yet.</Empty>}
-        </section>
-
-        {doctor && (
-          <section>
-            <div className="step-label">2. Choose a day</div>
-            <DateStrip doctorId={doctor.id} value={date} refreshKey={refresh} onChange={(d) => { setDate(d); setStartAt(null); setWaitlisted(false); }} />
-          </section>
+    <Shell roles={["patient"]} title={t("Assalam o alaikum, {name}", { name: user?.name.split(" ")[0] ?? "" })} actions={<Link href="/patient/book" className="btn btn-primary btn-lg"><CalendarPlus size={20} aria-hidden />{t("Book a visit")}</Link>}>
+      <div className="stack-lg">
+        {visits.error && <Notice kind="error">{visits.error}</Notice>}
+        {(offers.length > 0 || (queue.data ?? []).length > 0) && (
+          <div className="stack">
+            {(queue.data ?? []).map((p) => <TurnCard key={p.appointment.id} place={p} />)}
+            {offers.map((o) => <OfferCard key={o.id} entry={o} onDone={reloadAll} />)}
+          </div>
         )}
-
-        {doctor && (
-          <section className="card">
-            <div className="step-label">3. Choose a time on {longDay(date)}</div>
-            <SlotGrid doctorId={doctor.id} date={date} value={startAt} onChange={setStartAt} refreshKey={refresh} onLoaded={(s: Slot[]) => setSlotCount(s.length)} />
-            {slotCount === 0 && (
-              <div className="stack">
-                <p style={{ margin: 0 }}>No free times left with Dr {doctor.name} on this day.</p>
-                {waitlisted ? (
-                  <Notice kind="success">You&apos;re on the waitlist. If a slot opens, we&apos;ll message you and hold it for you for 30 minutes.</Notice>
-                ) : (
-                  <div className="row">
-                    <button className="btn btn-primary" onClick={joinWaitlist} disabled={busy}>Join the waitlist for this day</button>
-                    <span className="muted small">We&apos;ll offer you the first slot that opens.</span>
-                  </div>
-                )}
+        {due && (
+          <Notice action={<Link className="btn btn-sm" href={`/patient/book?doctor=${due.doctor.id}${due.patient.familyMemberId ? `&for=${due.patient.familyMemberId}` : ""}`}>{t("Book it")}</Link>}>
+            <Rich text={due.patient.bookedBy ? t("Dr {doctor} asked to see {name} again around **{day}**.", { doctor: due.doctor.name, name: due.patient.name, day: longDay(due.followUpDate!) }) : t("Dr {doctor} asked to see you again around **{day}**.", { doctor: due.doctor.name, day: longDay(due.followUpDate!) })} />
+          </Notice>
+        )}
+        <section className="stack-sm">
+          <div className="between">
+            <h2>{t("Coming up")}</h2>
+            <Link href="/patient/visits">{t("All visits")}</Link>
+          </div>
+          <div className="card">
+            {!visits.data ? <Loading rows={2} /> : later.length === 0 ? (
+              <Empty title={queue.data?.length ? t("Nothing booked after today") : t("No visits booked")}>
+                <span>{t("Pick a doctor and a free time. It takes about a minute.")}</span>
+                <Link href="/patient/book" className="btn">{t("Book a visit")}</Link>
+              </Empty>
+            ) : (
+              <div className="list">
+                {later.slice(0, 4).map((v) => (
+                  <Link key={v.id} href="/patient/visits" className="list-row" style={{ color: "inherit", textDecoration: "none" }}>
+                    <Token no={v.tokenNo} />
+                    <div className="grow">
+                      <div className="strong">{t("{day} at {time}", { day: relativeDay(v.startAt.slice(0, 10)), time: time12(v.startAt) })}</div>
+                      <div className="muted">{v.patient.bookedBy ? t("{name} with Dr {doctor}", { name: v.patient.name, doctor: v.doctor.name }) : t("Dr {doctor}", { doctor: v.doctor.name })}</div>
+                    </div>
+                    <ChevronRight size={20} className="muted flip" aria-hidden />
+                  </Link>
+                ))}
               </div>
             )}
-          </section>
-        )}
-
-        {doctor && startAt && (
-          <section className="card stack" aria-live="polite">
-            <div className="step-label">4. Confirm</div>
-            <div>
-              <div className="doctor-name">Dr {doctor.name}, {longDay(startAt)} at {time12(startAt)}</div>
-              <div className="muted small">{doctor.slotMinutes} minute visit{doctor.room ? ` · ${doctor.room}` : ""}{doctor.feePkr ? ` · Fee Rs ${doctor.feePkr.toLocaleString("en-PK")}` : ""}</div>
-            </div>
-            <div className="field">
-              <label htmlFor="reason">Reason for visit (optional)</label>
-              <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={255} placeholder="e.g. fever for 3 days" />
-            </div>
-            <div className="row">
-              <button className="btn btn-primary" onClick={confirm} disabled={busy}>{busy ? "Booking…" : "Confirm booking"}</button>
-              <button className="btn btn-ghost" onClick={() => setStartAt(null)}>Change time</button>
-            </div>
-          </section>
-        )}
+          </div>
+        </section>
+        <section className="stack-sm">
+          <h2>{t("At the clinic now")}</h2>
+          <div className="card list">
+            {(clinic.data?.doctors ?? []).map((d) => (
+              <div key={d.doctorId} className="list-row">
+                <Token no={d.nowToken} status={d.nowToken ? "with_doctor" : undefined} />
+                <div className="grow">
+                  <div className="strong">{t("Dr {doctor}", { doctor: d.name })}</div>
+                  <div className="muted">{list(tx(d.specialty), doctorState(d))}</div>
+                </div>
+                <Link className="btn btn-sm" href={`/patient/book?doctor=${d.doctorId}`} aria-label={t("Book Dr {doctor}", { doctor: d.name })}>{t("Book")}</Link>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
     </Shell>
   );

@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import type { Role } from '../common/roles.js';
+import type { Gender, Lang, Role } from '../common/roles.js';
 
 @Entity('users')
 export class User {
@@ -22,6 +22,20 @@ export class User {
 
   @Column({ type: 'enum', enum: ['patient', 'reception', 'doctor', 'owner'], default: 'patient' })
   role: Role;
+
+  @Column({ type: 'smallint', nullable: true })
+  birthYear: number | null;
+
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  gender: Gender | null;
+
+  /** Language for the patient's messages. Staff screens are in English. */
+  @Column({ type: 'varchar', length: 2, default: 'en' })
+  lang: Lang;
+
+  /** Goes up when the password changes, which signs out every older session. */
+  @Column({ type: 'int', default: 0 })
+  tokenVersion: number;
 
   @Column({ default: true })
   active: boolean;

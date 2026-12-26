@@ -1,131 +1,86 @@
 "use client";
 
+import { Phone } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Shell } from "@/components/Shell";
-import { Empty, Notice, StatusBadge } from "@/components/ui";
-import { api, type Doctor, type Slot, type WaitlistEntry } from "@/lib/api";
-import { addDays, dayLabel, longDay, minutesLeft, time12, todayLocal } from "@/lib/format";
+import { SlotGrid } from "@/components/SlotGrid";
+import { Dialog, Empty, Loading, Notice, StatusBadge, useToast } from "@/components/ui";
+import { api, type WaitlistEntry } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { dayLabel, longDay, minutesLeft, relativeDay, time12 } from "@/lib/format";
+import { useLive } from "@/lib/hooks";
 
 export default function DeskWaitlist() {
-  const [date, setDate] = useState(todayLocal());
-  const [list, setList] = useState<WaitlistEntry[] | null>(null);
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [freeByDoctor, setFreeByDoctor] = useState<Record<number, Slot[]>>({});
-  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+  const { user } = useAuth();
+  const toast = useToast();
+  const { data, error, reload } = useLive<WaitlistEntry[]>(user ? "/waitlist" : null, 15);
+  const [offering, setOffering] = useState<WaitlistEntry | null>(null);
+  const [slot, setSlot] = useState<string | null>(null);
+  const [count, setCount] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    api<WaitlistEntry[]>(`/waitlist?date=${date}`)
-      .then(async (l) => {
-        const ids = [...new Set(l.map((e) => e.doctor.id))];
-        const pairs = await Promise.all(ids.map(async (id) => [id, await api<Slot[]>(`/doctors/${id}/slots?date=${date}`)] as const));
-        setList(l);
-        setFreeByDoctor(Object.fromEntries(pairs));
-      })
-      .catch((e) => setMsg({ kind: "error", text: (e as Error).message }));
-  }, [date]);
-
-  useEffect(() => {
-    api<Doctor[]>("/doctors").then(setDoctors).catch(() => {});
-  }, []);
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
-  }, [load]);
-
-  async function run(fn: () => Promise<unknown>, ok: string) {
+  async function run(fn: () => Promise<unknown>, done: string) {
     setBusy(true);
-    setMsg(null);
     try {
       await fn();
-      setMsg({ kind: "success", text: ok });
+      toast.ok(done);
     } catch (e) {
-      setMsg({ kind: "error", text: (e as Error).message });
-    } finally {
-      setBusy(false);
-      load();
+      toast.fail(e);
     }
+    setBusy(false);
+    reload();
+  }
+
+  const groups = new Map<string, WaitlistEntry[]>();
+  for (const e of data ?? []) {
+    const k = `${e.date}|${e.doctor.id}`;
+    groups.set(k, [...(groups.get(k) ?? []), e]);
   }
 
   return (
-    <Shell roles={["reception", "owner"]} title="Waitlist" actions={<Link href="/desk/book" className="btn">Add a patient to the waitlist</Link>}>
+    <Shell roles={["reception", "owner"]} title="Waitlist" actions={<Link href="/desk/book" className="btn btn-primary">New booking</Link>}>
       <div className="stack">
-        <p className="muted" style={{ margin: 0 }}>When a visit is cancelled or moved, the slot goes to the first person waiting for that doctor and day. It&apos;s held for them for 30 minutes, then moves on.</p>
-        <div className="row">
-          <button className="btn btn-sm" onClick={() => setDate(addDays(date, -1))}>Previous day</button>
-          <input type="date" aria-label="Date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ minHeight: 36, padding: "4px 8px", border: "1px solid #b9c3be", borderRadius: 8 }} />
-          <button className="btn btn-sm" onClick={() => setDate(addDays(date, 1))}>Next day</button>
-          <strong>{longDay(date)}</strong>
-        </div>
-        {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-        {list === null ? (
-          <p className="muted">Loading…</p>
-        ) : list.length === 0 ? (
-          <Empty>Nobody is waiting for this day.</Empty>
-        ) : (
-          doctors
-            .filter((d) => list.some((e) => e.doctor.id === d.id))
-            .map((d) => {
-              const entries = list.filter((e) => e.doctor.id === d.id);
-              const free = freeByDoctor[d.id] ?? [];
-              return (
-                <div key={d.id} className="card">
-                  <div className="card-head">
-                    <h2>Dr {d.name}</h2>
-                    <span className="muted small">{free.length} free slot{free.length === 1 ? "" : "s"} now</span>
+        <p style={{ maxWidth: "68ch" }}>When a visit is cancelled, the time is offered to the first person waiting for that doctor and day. It&apos;s held for 30 minutes, then moves on.</p>
+        {error && <Notice kind="error">{error}</Notice>}
+        {!data ? <Loading /> : groups.size === 0 ? (
+          <div className="card"><Empty title="Nobody is waiting">Patients can join from the app when a day is full. You can add someone from New booking.</Empty></div>
+        ) : [...groups.values()].map((list) => (
+          <section key={`${list[0].date}|${list[0].doctor.id}`} className="card">
+            <h2 style={{ marginBottom: 12 }}>{relativeDay(list[0].date)}, Dr {list[0].doctor.name}</h2>
+            <ol className="list" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+              {list.map((e, i) => (
+                <li key={e.id} className="list-row" style={{ flexWrap: "wrap" }}>
+                  <span className="muted num" style={{ width: 22 }}>{i + 1}</span>
+                  <div className="grow" style={{ minWidth: 180 }}>
+                    <div className="strong">{e.patient.name}</div>
+                    <div className="muted small">{[e.patient.phone, `joined ${dayLabel(e.joinedAt)}`, e.note].filter(Boolean).join(", ")}</div>
                   </div>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr><th>#</th><th>Patient</th><th>Joined</th><th>Status</th><th className="num">Actions</th></tr>
-                      </thead>
-                      <tbody>
-                        {entries.map((e, i) => (
-                          <tr key={e.id}>
-                            <td>{i + 1}</td>
-                            <td>
-                              <div style={{ fontWeight: 600 }}>{e.patient.name}</div>
-                              <div className="muted small">{e.patient.phone}{e.note ? ` · ${e.note}` : ""}</div>
-                            </td>
-                            <td className="small">{dayLabel(e.joinedAt)}, {time12(e.joinedAt)}</td>
-                            <td>
-                              <StatusBadge status={e.status} />
-                              {e.status === "offered" && e.offeredStartAt && (
-                                <div className="muted small">{time12(e.offeredStartAt)}, {minutesLeft(e.offerExpiresAt!)} min left</div>
-                              )}
-                            </td>
-                            <td>
-                              <div className="actions">
-                                {e.status === "waiting" && free.length > 0 && (
-                                  <select
-                                    aria-label={`Offer a slot to ${e.patient.name}`}
-                                    defaultValue=""
-                                    disabled={busy}
-                                    onChange={(ev) => ev.target.value && run(() => api(`/waitlist/${e.id}/offer`, { method: "POST", body: { startAt: ev.target.value } }), `Offered to ${e.patient.name}.`)}
-                                    style={{ minHeight: 36, padding: "4px 8px", border: "1px solid #b9c3be", borderRadius: 8 }}
-                                  >
-                                    <option value="">Offer a slot…</option>
-                                    {free.map((s) => <option key={s.startAt} value={s.startAt}>{time12(s.startAt)}</option>)}
-                                  </select>
-                                )}
-                                {e.status === "offered" && (
-                                  <button className="btn btn-sm" disabled={busy} onClick={() => run(() => api(`/waitlist/${e.id}/accept`, { method: "POST" }), `Booked ${e.patient.name}.`)}>Book it for them</button>
-                                )}
-                                <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => run(() => api(`/waitlist/${e.id}`, { method: "DELETE" }), `${e.patient.name} removed from the waitlist.`)}>Remove</button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {e.status === "offered" && <StatusBadge status="offered" label={`${time12(e.offeredStartAt!)} held, ${minutesLeft(e.offerExpiresAt!)} min left`} />}
+                  <div className="row">
+                    <a className="btn btn-sm btn-plain" href={`tel:${e.patient.phone}`}><Phone size={17} aria-hidden />Call</a>
+                    {e.status === "offered"
+                      ? <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => run(() => api(`/waitlist/${e.id}/accept`, { method: "POST" }), `Booked ${e.patient.name}`)}>Book it for them</button>
+                      : <button className="btn btn-sm" onClick={() => { setSlot(null); setCount(null); setOffering(e); }}>Offer a time</button>}
+                    <button className="btn btn-sm btn-plain" disabled={busy} onClick={() => run(() => api(`/waitlist/${e.id}`, { method: "DELETE" }), `${e.patient.name} removed`)}>Remove</button>
                   </div>
-                </div>
-              );
-            })
-        )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
       </div>
+      {offering && (
+        <Dialog title={`Offer ${offering.patient.name} a time`} onClose={() => setOffering(null)}>
+          <p>{longDay(offering.date)} with Dr {offering.doctor.name}. They get a message, and the time is held for 30 minutes.</p>
+          <SlotGrid doctorId={offering.doctor.id} date={offering.date} value={slot} onChange={setSlot} onLoaded={(s) => setCount(s.length)} />
+          {count === 0 && <Notice>No free times that day yet. If someone cancels, the time is offered automatically.</Notice>}
+          <div className="dialog-foot">
+            <button className="btn" onClick={() => setOffering(null)}>Close</button>
+            <button className="btn btn-primary" disabled={!slot || busy} onClick={() => run(() => api(`/waitlist/${offering.id}/offer`, { method: "POST", body: { startAt: slot } }), `${time12(slot!)} offered to ${offering.patient.name}`).then(() => setOffering(null))}>{slot ? `Offer ${time12(slot)}` : "Pick a time"}</button>
+          </div>
+        </Dialog>
+      )}
     </Shell>
   );
 }

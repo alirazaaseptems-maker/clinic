@@ -1,126 +1,150 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { KeyRound, Pencil, Power, UserPlus } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import { Shell } from "@/components/Shell";
-import { Notice } from "@/components/ui";
+import { Confirm, Dialog, Loading, Menu, Notice, StatusBadge, useToast } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { rs } from "@/lib/format";
+import { useLive } from "@/lib/hooks";
 
-interface StaffRow {
-  id: number;
-  name: string;
-  phone: string;
-  role: "reception" | "doctor" | "owner";
-  active: boolean;
-  doctor: { id: number; specialty: string; slotMinutes: number; room: string | null; feePkr: number | null; active: boolean } | null;
-}
+type Role = "reception" | "doctor" | "owner";
+interface StaffRow { id: number; name: string; phone: string; role: Role; active: boolean; doctor: { id: number; specialty: string; slotMinutes: number; room: string | null; feePkr: number | null; active: boolean } | null }
+const ROLE: Record<Role, string> = { reception: "Front desk", doctor: "Doctor", owner: "Owner" };
 
-const ROLE: Record<string, string> = { reception: "Front desk", doctor: "Doctor", owner: "Owner" };
-
-export default function StaffPage() {
-  const [staff, setStaff] = useState<StaffRow[]>([]);
-  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
-  const [form, setForm] = useState({ name: "", phone: "", password: "", role: "doctor", specialty: "", slotMinutes: 20, room: "", feePkr: "" });
+/** Adds a team member, or edits a doctor's details. */
+function StaffDialog({ doctor, onClose, onSaved }: { doctor?: StaffRow; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ role: (doctor?.role ?? "doctor") as Role, name: doctor?.name ?? "", phone: "", password: "", specialty: doctor?.doctor?.specialty ?? "", slotMinutes: "20", room: doctor?.doctor?.room ?? "", feePkr: doctor?.doctor?.feePkr ? String(doctor.doctor.feePkr) : "" });
   const [busy, setBusy] = useState(false);
-
-  const load = useCallback(() => {
-    api<StaffRow[]>("/staff").then(setStaff).catch((e) => setMsg({ kind: "error", text: e.message }));
-  }, []);
-  useEffect(load, [load]);
-
-  async function add(e: FormEvent) {
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setMsg(null);
+    const details = { specialty: f.specialty.trim(), room: f.room.trim(), feePkr: f.feePkr ? Number(f.feePkr) : 0 };
     try {
-      await api("/staff", {
-        method: "POST",
-        body: {
-          name: form.name,
-          phone: form.phone,
-          password: form.password,
-          role: form.role,
-          ...(form.role === "doctor"
-            ? { specialty: form.specialty, slotMinutes: Number(form.slotMinutes), room: form.room || undefined, feePkr: form.feePkr ? Number(form.feePkr) : undefined }
-            : {}),
-        },
-      });
-      setMsg({ kind: "success", text: `${form.name} added. ${form.role === "doctor" ? "Set their working hours on the Doctor hours page." : ""}` });
-      setForm({ ...form, name: "", phone: "", password: "", specialty: "", room: "", feePkr: "" });
-      load();
+      if (doctor) await api(`/staff/doctors/${doctor.doctor!.id}`, { method: "PATCH", body: { name: f.name.trim(), ...details } });
+      else await api("/staff", { method: "POST", body: { name: f.name.trim(), phone: f.phone, password: f.password, role: f.role, ...(f.role === "doctor" ? { ...details, slotMinutes: Number(f.slotMinutes) } : {}) } });
+      toast.ok(doctor ? "Details saved" : f.role === "doctor" ? `Dr ${f.name} added. Next, set their hours in Doctor schedules.` : `${f.name} added`);
+      onSaved();
+      onClose();
     } catch (err) {
-      setMsg({ kind: "error", text: (err as Error).message });
-    } finally {
+      toast.fail(err);
       setBusy(false);
     }
   }
+  return (
+    <Dialog title={doctor ? `Edit Dr ${doctor.name}` : "Add a team member"} onClose={onClose}>
+      <form className="form" onSubmit={save}>
+        {!doctor && (
+          <div className="field"><label htmlFor="s-role">Their job</label>
+            <select id="s-role" value={f.role} onChange={set("role")}><option value="doctor">Doctor</option><option value="reception">Front desk</option><option value="owner">Owner (sees everything except doctors&apos; private findings)</option></select>
+          </div>
+        )}
+        <div className="field"><label htmlFor="s-name">Name{f.role === "doctor" ? ", without Dr" : ""}</label><input id="s-name" minLength={2} maxLength={120} value={f.name} onChange={set("name")} required /></div>
+        {!doctor && (
+          <div className="two">
+            <div className="field"><label htmlFor="s-phone">Phone number</label><input id="s-phone" type="tel" value={f.phone} onChange={set("phone")} placeholder="0300 1234567" required /><span className="hint">They sign in with this.</span></div>
+            <div className="field"><label htmlFor="s-pass">First password</label><input id="s-pass" minLength={6} maxLength={72} autoComplete="off" value={f.password} onChange={set("password")} required /><span className="hint">Ask them to change it.</span></div>
+          </div>
+        )}
+        {f.role === "doctor" && (
+          <>
+            <div className="field"><label htmlFor="s-spec">Specialty</label><input id="s-spec" minLength={2} maxLength={120} placeholder="General Physician" value={f.specialty} onChange={set("specialty")} required /></div>
+            <div className="two">
+              <div className="field"><label htmlFor="s-room">Room</label><input id="s-room" maxLength={60} placeholder="Room 1" value={f.room} onChange={set("room")} /></div>
+              <div className="field"><label htmlFor="s-fee">Fee in rupees</label><input id="s-fee" type="number" min={0} max={1000000} value={f.feePkr} onChange={set("feePkr")} /></div>
+              {!doctor && <div className="field"><label htmlFor="s-len">One visit takes</label><select id="s-len" value={f.slotMinutes} onChange={set("slotMinutes")}>{[10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></div>}
+            </div>
+          </>
+        )}
+        <div className="dialog-foot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{doctor ? "Save details" : "Add to team"}</button></div>
+      </form>
+    </Dialog>
+  );
+}
 
-  async function toggle(s: StaffRow) {
+function PasswordDialog({ s, onClose }: { s: StaffRow; onClose: () => void }) {
+  const toast = useToast();
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title={`New password for ${s.name}`} onClose={onClose}>
+      <form className="form" onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await api(`/staff/${s.id}/password`, { method: "POST", body: { password } });
+          toast.ok(`Password changed. ${s.name} is signed out everywhere.`);
+          onClose();
+        } catch (err) {
+          toast.fail(err);
+          setBusy(false);
+        }
+      }}>
+        <div className="field"><label htmlFor="np">New password</label><input id="np" minLength={6} maxLength={72} autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} required /><span className="hint">At least 6 characters. Tell them in person, and ask them to change it.</span></div>
+        <div className="dialog-foot"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>Change password</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+export default function StaffPage() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const { data, error, reload } = useLive<StaffRow[]>(user?.role === "owner" ? "/staff" : null, 0);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<StaffRow | null>(null);
+  const [password, setPassword] = useState<StaffRow | null>(null);
+  const [off, setOff] = useState<StaffRow | null>(null);
+  const icon = { size: 18, "aria-hidden": true } as const;
+
+  async function setActive(s: StaffRow, active: boolean) {
     try {
-      await api(`/staff/${s.id}/active`, { method: "PATCH", body: { active: !s.active } });
-      if (s.doctor) await api(`/staff/doctors/${s.doctor.id}`, { method: "PATCH", body: { active: !s.active } });
-      load();
-    } catch (err) {
-      setMsg({ kind: "error", text: (err as Error).message });
+      await api(`/staff/${s.id}/active`, { method: "PATCH", body: { active } });
+      toast.ok(active ? `${s.name} can sign in again` : `${s.name} is switched off and signed out`);
+    } catch (e) {
+      toast.fail(e);
     }
+    reload();
   }
 
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
-
   return (
-    <Shell roles={["owner"]} title="Staff">
-      <div className="stack">
-        {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-        <div className="card" style={{ padding: 0 }}>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Name</th><th>Phone</th><th>Role</th><th>Details</th><th className="num">Account</th></tr></thead>
-              <tbody>
-                {staff.map((s) => (
-                  <tr key={s.id} className={s.active ? "" : "dim"}>
-                    <td style={{ fontWeight: 600 }}>{s.role === "doctor" ? `Dr ${s.name}` : s.name}</td>
-                    <td>{s.phone}</td>
-                    <td>{ROLE[s.role]}</td>
-                    <td className="small">{s.doctor ? `${s.doctor.specialty} · ${s.doctor.slotMinutes} min${s.doctor.room ? ` · ${s.doctor.room}` : ""}${s.doctor.feePkr ? ` · Rs ${s.doctor.feePkr}` : ""}` : ""}</td>
-                    <td className="num">
-                      <button className="btn btn-sm" onClick={() => toggle(s)}>{s.active ? "Turn off" : "Turn on"}</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <form className="card form" onSubmit={add}>
-          <h2>Add a staff member</h2>
-          <div className="grid-2">
-            <div className="field"><label htmlFor="n">Name</label><input id="n" value={form.name} onChange={set("name")} required /></div>
-            <div className="field"><label htmlFor="p">Phone (their sign-in)</label><input id="p" inputMode="tel" value={form.phone} onChange={set("phone")} required /></div>
-            <div className="field"><label htmlFor="pw">First password</label><input id="pw" type="text" value={form.password} onChange={set("password")} minLength={6} required /></div>
-            <div className="field">
-              <label htmlFor="r">Role</label>
-              <select id="r" value={form.role} onChange={set("role")}>
-                <option value="doctor">Doctor</option>
-                <option value="reception">Front desk</option>
-                <option value="owner">Owner</option>
-              </select>
-            </div>
-            {form.role === "doctor" && (
-              <>
-                <div className="field"><label htmlFor="sp">Specialty</label><input id="sp" value={form.specialty} onChange={set("specialty")} required /></div>
-                <div className="field">
-                  <label htmlFor="sm">Visit length</label>
-                  <select id="sm" value={form.slotMinutes} onChange={set("slotMinutes")}>
-                    {[10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m} minutes</option>)}
-                  </select>
+    <Shell roles={["owner"]} title="Team" actions={<button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={20} aria-hidden />Add someone</button>}>
+      {error && <Notice kind="error">{error}</Notice>}
+      {!data ? <Loading /> : (
+        <div className="stack">
+          {(["doctor", "reception", "owner"] as const).map((role) => {
+            const list = data.filter((s) => s.role === role);
+            return list.length > 0 && (
+              <section key={role} className="card">
+                <h2 style={{ marginBottom: 12 }}>{role === "doctor" ? "Doctors" : role === "owner" ? "Owners" : ROLE[role]}</h2>
+                <div className="list">
+                  {list.map((s) => (
+                    <div key={s.id} className="list-row">
+                      <div className="grow">
+                        <div className="strong">{s.role === "doctor" ? `Dr ${s.name}` : s.name}</div>
+                        <div className="muted small">{[s.phone, s.doctor?.specialty, s.doctor?.room, s.doctor?.feePkr ? `fee ${rs(s.doctor.feePkr)}` : "", s.doctor ? `${s.doctor.slotMinutes} min visits` : ""].filter(Boolean).join(", ")}</div>
+                      </div>
+                      {!s.active && <StatusBadge status="cancelled" label="Switched off" />}
+                      <Menu label={`More for ${s.name}`} items={[
+                        ...(s.doctor ? [{ label: "Edit details", icon: <Pencil {...icon} />, onClick: () => setEditing(s) }] : []),
+                        ...(s.role !== "owner" ? [{ label: "Set a new password", icon: <KeyRound {...icon} />, onClick: () => setPassword(s) }] : []),
+                        ...(s.id !== user?.id ? [s.active ? { label: "Switch off account", icon: <Power {...icon} />, danger: true, onClick: () => setOff(s) } : { label: "Switch on account", icon: <Power {...icon} />, onClick: () => setActive(s, true) }] : []),
+                      ]} />
+                    </div>
+                  ))}
                 </div>
-                <div className="field"><label htmlFor="rm">Room (optional)</label><input id="rm" value={form.room} onChange={set("room")} /></div>
-                <div className="field"><label htmlFor="fee">Fee in Rs (optional)</label><input id="fee" inputMode="numeric" value={form.feePkr} onChange={set("feePkr")} /></div>
-              </>
-            )}
-          </div>
-          <div><button className="btn btn-primary" disabled={busy}>Add</button></div>
-        </form>
-      </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {adding && <StaffDialog onClose={() => setAdding(false)} onSaved={reload} />}
+      {editing && <StaffDialog doctor={editing} onClose={() => setEditing(null)} onSaved={reload} />}
+      {password && <PasswordDialog s={password} onClose={() => setPassword(null)} />}
+      {off && <Confirm danger title={`Switch off ${off.name}?`} yes="Switch off" onClose={() => setOff(null)} onYes={() => setActive(off, false)}>They&apos;re signed out straight away.{off.doctor ? " Patients can't book them. Visits already booked stay, so check Today's queue and call those patients." : ""}</Confirm>}
     </Shell>
   );
 }

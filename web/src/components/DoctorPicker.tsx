@@ -1,19 +1,18 @@
 "use client";
 
-import { WEEKDAYS_SHORT } from "@/lib/format";
+import { list, t, tx } from "@/lib/lang";
+import type { ReactNode } from "react";
 import type { Doctor } from "@/lib/api";
+import { daysLine, rs } from "@/lib/format";
 
-export function DoctorPicker({ doctors, value, onChange }: { doctors: Doctor[]; value: number | null; onChange: (id: number) => void }) {
+export function DoctorPicker({ doctors, value, onChange, note }: { doctors: Doctor[]; value: number | null; onChange: (id: number) => void; note?: (d: Doctor) => ReactNode }) {
   return (
-    <div className="grid-3">
+    <div className="doctor-list">
       {doctors.map((d) => (
-        <button key={d.id} className={`doctor-card ${value === d.id ? "selected" : ""}`} aria-pressed={value === d.id} onClick={() => onChange(d.id)}>
-          <span className="doctor-name">Dr {d.name}</span>
-          <span className="doctor-meta">{d.specialty}</span>
-          <span className="doctor-meta">
-            {d.workingDays.map((w) => WEEKDAYS_SHORT[w]).join(", ") || "No hours set"} · {d.slotMinutes} min
-            {d.feePkr ? ` · Rs ${d.feePkr.toLocaleString("en-PK")}` : ""}
-          </span>
+        <button key={d.id} type="button" className="doctor-card" aria-pressed={value === d.id} onClick={() => onChange(d.id)}>
+          <h3>{t("Dr {doctor}", { doctor: d.name })}</h3>
+          <span>{tx(d.specialty)}</span>
+          <span className="muted small">{note ? note(d) : list(daysLine(d.workingDays), !!d.feePkr && t("fee {amount}", { amount: rs(d.feePkr) }))}</span>
         </button>
       ))}
     </div>

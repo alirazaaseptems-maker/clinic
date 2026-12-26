@@ -13,3 +13,6 @@ next-env.d.ts
 coverage/
 ios/
 android/
+
+# Files saved here by the Claude app
+Claude outputs/

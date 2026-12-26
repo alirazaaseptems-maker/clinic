@@ -10,8 +10,9 @@ import {
   UpdateDateColumn,
   type Relation,
 } from 'typeorm';
-import type { AppointmentSource, AppointmentStatus } from '../common/roles.js';
+import type { AppointmentSource, AppointmentStatus, PayMethod } from '../common/roles.js';
 import { Doctor } from './doctor.entity.js';
+import { FamilyMember } from './family-member.entity.js';
 import { User } from './user.entity.js';
 
 /**
@@ -43,6 +44,14 @@ export class Appointment {
   @JoinColumn({ name: 'patientId' })
   patient: Relation<User>;
 
+  /** Set when the visit is for a family member rather than the account holder. */
+  @Column({ type: 'int', nullable: true })
+  familyMemberId: number | null;
+
+  @ManyToOne(() => FamilyMember, { eager: true, nullable: true })
+  @JoinColumn({ name: 'familyMemberId' })
+  familyMember: Relation<FamilyMember> | null;
+
   /** Clinic-local "YYYY-MM-DD HH:mm:ss" */
   @Column({ type: 'datetime', transformer: localDateTime })
   startAt: string;
@@ -52,7 +61,7 @@ export class Appointment {
 
   @Column({
     type: 'enum',
-    enum: ['booked', 'checked_in', 'completed', 'no_show', 'cancelled'],
+    enum: ['booked', 'checked_in', 'with_doctor', 'completed', 'no_show', 'cancelled'],
     default: 'booked',
   })
   status: AppointmentStatus;
@@ -62,6 +71,32 @@ export class Appointment {
 
   @Column({ type: 'enum', enum: ['app', 'walk_in', 'phone', 'waitlist'], default: 'app' })
   source: AppointmentSource;
+
+  /** The patient's number for that doctor and day. Follows slot order, so it never jumps around. */
+  @Column({ type: 'smallint', nullable: true })
+  tokenNo: number | null;
+
+  /** Added by the front desk after the doctor's last slot of the day. */
+  @Column({ default: false })
+  extra: boolean;
+
+  @Column({ type: 'datetime', nullable: true, transformer: localDateTime })
+  checkedInAt: string | null;
+
+  @Column({ type: 'datetime', nullable: true, transformer: localDateTime })
+  startedAt: string | null;
+
+  @Column({ type: 'datetime', nullable: true, transformer: localDateTime })
+  completedAt: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  paidPkr: number | null;
+
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  payMethod: PayMethod | null;
+
+  @Column({ type: 'datetime', nullable: true, transformer: localDateTime })
+  paidAt: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   reason: string | null;

@@ -1,159 +1,135 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { api, type Appointment, type WaitlistEntry } from '../api';
+import { list, t, tx } from '../lang';
+import { useState } from 'react';
+import { Alert, View } from 'react-native';
+import { api, type MyVisit, type MyVisits, type QueuePlace, type WaitlistEntry } from '../api';
 import { DayPicker, SlotPicker } from '../components/pickers';
-import { Button, Card, Notice } from '../components/ui';
-import { dayLabel, minutesLeft, relativeDay, STATUS_LABEL, time12 } from '../format';
+import { Token } from '../components/Token';
+import { OfferCard, TurnCard } from '../components/TurnCard';
+import { Button, Card, Empty, Loading, Notice, Page, Rich, Segmented, Sheet, T, Typed } from '../components/ui';
+import { dayLabel, longDay, nowLocal, relativeDay, STATUS_LABEL, time12 } from '../format';
 import { colors } from '../theme';
+import { useLive } from '../useLive';
 
-export function VisitsScreen() {
-  const [data, setData] = useState<{ upcoming: Appointment[]; past: Appointment[] } | null>(null);
-  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
-  const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
-  const [moving, setMoving] = useState<Appointment | null>(null);
-  const [moveDate, setMoveDate] = useState('');
-  const [moveTo, setMoveTo] = useState<string | null>(null);
+function MoveSheet({ visit, onClose, onMoved }: { visit: MyVisit; onClose: () => void; onMoved: (text: string) => void }) {
+  const [date, setDate] = useState<string | null>(visit.startAt.slice(0, 10));
+  const [to, setTo] = useState<string | null>(null);
+  const [count, setCount] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const [mine, wl] = await Promise.all([
-        api<{ upcoming: Appointment[]; past: Appointment[] }>('/appointments/mine'),
-        api<WaitlistEntry[]>('/waitlist/mine'),
-      ]);
-      setData(mine);
-      setWaitlist(wl);
-    } catch (e) {
-      setMsg({ kind: 'error', text: (e as Error).message });
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
-  }, [load]);
-
-  async function run(fn: () => Promise<unknown>, ok: string) {
+  const [refresh, setRefresh] = useState(0);
+  async function move() {
+    if (!to) return;
     setBusy(true);
-    setMsg(null);
+    setError(null);
     try {
-      await fn();
-      setMsg({ kind: 'success', text: ok });
+      await api(`/appointments/${visit.id}/reschedule`, { method: 'PATCH', body: { startAt: to } });
+      onMoved(t('Moved to {day} at {time}', { day: longDay(to), time: time12(to) }));
+      onClose();
     } catch (e) {
-      setMsg({ kind: 'error', text: (e as Error).message });
-    } finally {
+      setError((e as Error).message);
+      setTo(null);
+      setRefresh((n) => n + 1);
       setBusy(false);
-      load();
     }
   }
-
-  function cancel(a: Appointment) {
-    Alert.alert('Cancel this visit?', `Dr ${a.doctor.name}, ${dayLabel(a.startAt)} at ${time12(a.startAt)}`, [
-      { text: 'Keep it', style: 'cancel' },
-      { text: 'Cancel visit', style: 'destructive', onPress: () => run(() => api(`/appointments/${a.id}/cancel`, { method: 'PATCH' }), 'Visit cancelled. Thanks for letting us know.') },
-    ]);
-  }
-
-  const offers = waitlist.filter((w) => w.status === 'offered');
-  const waiting = waitlist.filter((w) => w.status === 'waiting');
-
   return (
-    <ScrollView
-      contentContainerStyle={styles.wrap}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
-    >
-      <Text style={styles.h1}>My visits</Text>
-      {msg && <Notice kind={msg.kind} text={msg.text} onClose={() => setMsg(null)} />}
-
-      {offers.map((o) => (
-        <Card key={o.id} style={{ gap: 10, borderColor: '#E8C27A', borderWidth: 2, backgroundColor: colors.warnSoft }}>
-          <Text style={styles.h2}>A slot opened up for you</Text>
-          <Text style={{ color: colors.text }}>
-            Dr {o.doctor.name}, {dayLabel(o.offeredStartAt!)} at {time12(o.offeredStartAt!)}. Held for you for {minutesLeft(o.offerExpiresAt!)} more minutes.
-          </Text>
-          <Button title="Take this slot" loading={busy} onPress={() => run(() => api(`/waitlist/${o.id}/accept`, { method: 'POST' }), 'Booked! The slot is yours.')} />
-          <Button kind="secondary" title="No thanks" disabled={busy} onPress={() => run(() => api(`/waitlist/${o.id}/decline`, { method: 'POST' }), "No problem, we've offered it to the next person.")} />
-        </Card>
-      ))}
-
-      {moving && (
-        <Card style={{ gap: 12 }}>
-          <Text style={styles.h2}>Move your visit with Dr {moving.doctor.name}</Text>
-          <Text style={styles.muted}>Now: {dayLabel(moving.startAt)} at {time12(moving.startAt)}</Text>
-          <DayPicker doctorId={moving.doctor.id} value={moveDate} onChange={(d) => { setMoveDate(d); setMoveTo(null); }} />
-          <SlotPicker doctorId={moving.doctor.id} date={moveDate} value={moveTo} onChange={setMoveTo} />
-          <Button
-            title={moveTo ? `Move to ${dayLabel(moveTo)}, ${time12(moveTo)}` : 'Pick a new time'}
-            disabled={!moveTo}
-            loading={busy}
-            onPress={() =>
-              run(() => api(`/appointments/${moving.id}/reschedule`, { method: 'PATCH', body: { startAt: moveTo } }), `Moved to ${dayLabel(moveTo!)} at ${time12(moveTo!)}.`).then(() => setMoving(null))
-            }
-          />
-          <Button kind="ghost" title="Close" onPress={() => setMoving(null)} />
-        </Card>
-      )}
-
-      <Card>
-        <Text style={[styles.h2, { marginBottom: 6 }]}>Coming up</Text>
-        {!data ? (
-          <Text style={styles.muted}>Loading…</Text>
-        ) : data.upcoming.length === 0 ? (
-          <Text style={styles.muted}>No upcoming visits.</Text>
-        ) : (
-          data.upcoming.map((a) => (
-            <View key={a.id} style={styles.row}>
-              <Text style={styles.strong}>{relativeDay(a.startAt)}, {time12(a.startAt)}</Text>
-              <Text style={styles.muted}>Dr {a.doctor.name} · {a.doctor.specialty}{a.doctor.room ? ` · ${a.doctor.room}` : ''} · Ref #{a.id}</Text>
-              <View style={styles.actions}>
-                <Button kind="secondary" title="Change time" style={{ flex: 1 }} onPress={() => { setMoving(a); setMoveDate(a.startAt.slice(0, 10)); setMoveTo(null); }} />
-                <Button kind="danger" title="Cancel" style={{ flex: 1 }} disabled={busy} onPress={() => cancel(a)} />
-              </View>
-            </View>
-          ))
-        )}
-      </Card>
-
-      {waiting.length > 0 && (
-        <Card>
-          <Text style={[styles.h2, { marginBottom: 6 }]}>On the waitlist</Text>
-          {waiting.map((w) => (
-            <View key={w.id} style={styles.row}>
-              <Text style={styles.strong}>Dr {w.doctor.name}, {dayLabel(w.date)}</Text>
-              <Text style={styles.muted}>We'll message you if a slot opens that day.</Text>
-              <Button kind="secondary" title="Leave waitlist" disabled={busy} onPress={() => run(() => api(`/waitlist/${w.id}`, { method: 'DELETE' }), "You've left the waitlist.")} />
-            </View>
-          ))}
-        </Card>
-      )}
-
-      {data && data.past.length > 0 && (
-        <Card>
-          <Text style={[styles.h2, { marginBottom: 6 }]}>Past and cancelled</Text>
-          {data.past.map((a) => (
-            <View key={a.id} style={[styles.row, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.strong}>{dayLabel(a.startAt)}, {time12(a.startAt)}</Text>
-                <Text style={styles.muted}>Dr {a.doctor.name}</Text>
-              </View>
-              <Text style={styles.badge}>{STATUS_LABEL[a.status]}</Text>
-            </View>
-          ))}
-        </Card>
-      )}
-    </ScrollView>
+    <Sheet title={t('Change the time')} onClose={onClose}>
+      <Rich text={t('Now: **{day} at {time}** with Dr {doctor}. This time is kept until you confirm a new one.', { day: longDay(visit.startAt), time: time12(visit.startAt), doctor: visit.doctor.name })} />
+      <DayPicker doctorId={visit.doctor.id} value={date} refreshKey={refresh} onChange={(d) => { setDate(d); setTo(null); }} />
+      {date && <SlotPicker doctorId={visit.doctor.id} date={date} value={to} onChange={setTo} refreshKey={refresh} onLoaded={(s) => setCount(s.length)} />}
+      {count === 0 && <Notice kind="info">{t('No free times on this day. Try another one.')}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
+      <Button title={to ? t('Move to {day}, {time}', { day: dayLabel(to), time: time12(to) }) : t('Pick a new time')} disabled={!to} loading={busy} onPress={move} />
+    </Sheet>
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { padding: 16, gap: 16, paddingBottom: 40 },
-  h1: { fontSize: 24, fontWeight: '700', color: colors.text },
-  h2: { fontSize: 17, fontWeight: '700', color: colors.text },
-  strong: { fontWeight: '700', fontSize: 15, color: colors.text },
-  muted: { color: colors.muted },
-  row: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 6 },
-  actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  badge: { backgroundColor: colors.surface2, color: colors.muted, fontWeight: '700', fontSize: 12, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
-});
+const withWhom = (v: MyVisit) => (v.patient.bookedBy ? t('{name} with Dr {doctor}', { name: v.patient.name, doctor: v.doctor.name }) : t('Dr {doctor}', { doctor: v.doctor.name }));
+
+export function VisitsScreen({ onBook }: { onBook: (doctorId?: number, memberId?: number | null) => void }) {
+  const visits = useLive<MyVisits>('/appointments/mine', 15);
+  const queue = useLive<QueuePlace[]>('/queue/mine', 8);
+  const waitlist = useLive<WaitlistEntry[]>('/waitlist/mine', 15);
+  const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
+  const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
+  const [moving, setMoving] = useState<MyVisit | null>(null);
+  const reload = () => Promise.all([visits.reload(), queue.reload(), waitlist.reload()]);
+
+  async function run(fn: () => Promise<unknown>, done: string) {
+    setMsg(null);
+    try {
+      await fn();
+      setMsg({ kind: 'success', text: done });
+    } catch (e) {
+      setMsg({ kind: 'error', text: (e as Error).message });
+    }
+    reload();
+  }
+  const cancel = (v: MyVisit) =>
+    Alert.alert('Cancel this visit?', t('{name} with Dr {doctor}, {day} at {time}. Someone else will be able to take this time.', { name: v.patient.name, doctor: v.doctor.name, day: longDay(v.startAt), time: time12(v.startAt) }), [
+      { text: t('Keep it'), style: 'cancel' },
+      { text: t('Cancel visit'), style: 'destructive', onPress: () => run(() => api(`/appointments/${v.id}/cancel`, { method: 'PATCH' }), t('Visit cancelled')) },
+    ]);
+
+  const data = visits.data;
+  const inClinic = (queue.data ?? []).filter((q) => q.appointment.status !== 'booked');
+  const upcoming = (data?.upcoming ?? []).filter((v) => v.status === 'booked');
+  const offers = (waitlist.data ?? []).filter((w) => w.status === 'offered');
+  const waiting = (waitlist.data ?? []).filter((w) => w.status === 'waiting');
+
+  return (
+    <Page title={t('My visits')} onRefresh={reload}>
+      <Segmented value={tab} onChange={setTab} options={[['upcoming', t('Coming up')], ['past', t('Past')]]} />
+      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+      {visits.error && <Notice kind="error">{visits.error}</Notice>}
+      {!data ? (!visits.error && <Loading />) : tab === 'upcoming' ? (
+        <>
+          {offers.map((o) => <OfferCard key={o.id} entry={o} onDone={reload} />)}
+          {inClinic.map((p) => <TurnCard key={p.appointment.id} place={p} />)}
+          {!offers.length && !inClinic.length && !upcoming.length && !waiting.length && (
+            <Card><Empty title={t('No visits booked')}><Button title={t('Book a visit')} onPress={() => onBook()} /></Empty></Card>
+          )}
+          {upcoming.map((v) => (
+            <Card key={v.id} style={{ gap: 14 }}>
+              <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+                <Token no={v.tokenNo} />
+                <View style={{ flex: 1 }}>
+                  <T kind="h3">{t('{day} at {time}', { day: relativeDay(v.startAt), time: time12(v.startAt) })}</T>
+                  <T color={colors.muted}>{list(withWhom(v), v.doctor.room)}</T>
+                </View>
+              </View>
+              {v.startAt <= nowLocal() ? <T color={colors.muted}>{t("This time has started. If you're on your way, call the clinic.")}</T> : (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button title={t('Change time')} kind="secondary" style={{ flex: 1, minHeight: 46 }} onPress={() => { setMsg(null); setMoving(v); }} />
+                  <Button title={t('Cancel')} kind="plain" style={{ minHeight: 46 }} onPress={() => cancel(v)} />
+                </View>
+              )}
+            </Card>
+          ))}
+          {waiting.map((w) => (
+            <Card key={w.id} style={{ gap: 12 }}>
+              <View>
+                <T kind="h3">{t('Waitlist for {day}', { day: longDay(w.date) })}</T>
+                <T color={colors.muted}>{t("{name} with Dr {doctor}. We'll message you if a time opens.", { name: w.patient.name, doctor: w.doctor.name })}</T>
+              </View>
+              <Button title={t('Leave the waitlist')} kind="secondary" style={{ minHeight: 46 }} onPress={() => run(() => api(`/waitlist/${w.id}`, { method: 'DELETE' }), t("You've left the waitlist"))} />
+            </Card>
+          ))}
+        </>
+      ) : data.past.length === 0 ? <Card><Empty title={t('No past visits yet')}>{t("After a visit, the doctor's advice shows here.")}</Empty></Card> : data.past.map((v) => (
+        <Card key={v.id} style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <T kind="h3">{dayLabel(v.startAt)} {v.startAt.slice(0, 4)}</T>
+              <T color={colors.muted}>{list(withWhom(v), v.reason?.toLowerCase())}</T>
+            </View>
+            <T kind="strong" color={v.status === 'completed' ? colors.ok : v.status === 'no_show' ? colors.danger : colors.muted}>{v.status === 'booked' ? t('Not recorded') : tx(STATUS_LABEL[v.status])}</T>
+          </View>
+          {v.advice && <View style={{ backgroundColor: colors.primarySoft, borderRadius: 12, padding: 14, gap: 4 }}><T kind="strong">{t("Doctor's advice")}</T><Typed>{v.advice}</Typed></View>}
+          {v.followUpDate && <View style={{ gap: 8 }}><Rich text={t('Follow-up around **{day}**.', { day: longDay(v.followUpDate) })} /><Button title={t('Book the follow-up')} kind="secondary" style={{ minHeight: 46 }} onPress={() => onBook(v.doctor.id, v.patient.familyMemberId)} /></View>}
+        </Card>
+      ))}
+      {moving && <MoveSheet visit={moving} onClose={() => setMoving(null)} onMoved={(text) => { setMsg({ kind: 'success', text }); reload(); }} />}
+    </Page>
+  );
+}

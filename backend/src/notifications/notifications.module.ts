@@ -24,6 +24,6 @@ function createProvider(): NotificationProvider {
   imports: [TypeOrmModule.forFeature([Notification])],
   controllers: [NotificationsController],
   providers: [NotificationsService, { provide: NOTIFICATION_PROVIDER, useFactory: createProvider }],
-  exports: [NotificationsService],
+  exports: [NotificationsService, NOTIFICATION_PROVIDER],
 })
 export class NotificationsModule {}

@@ -2,8 +2,8 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import type { AuthUser } from '../common/roles.js';
-import { nowLocal, normTime } from '../common/time.js';
-import { Doctor, WorkingHours } from '../entities/index.js';
+import { nowLocal, normTime, todayLocal } from '../common/time.js';
+import { Appointment, Doctor, WorkingHours } from '../entities/index.js';
 import { SetHoursDto } from './dto.js';
 import { ScheduleService } from './schedule.service.js';
 
@@ -34,14 +34,13 @@ export class DoctorsService {
       .map((h) => ({ weekday: h.weekday, startTime: h.startTime.slice(0, 5), endTime: h.endTime.slice(0, 5) }));
     return {
       id: d.id,
-      userId: d.userId,
       name: d.user?.name,
-      phone: d.user?.phone,
       specialty: d.specialty,
       slotMinutes: d.slotMinutes,
       room: d.room,
       feePkr: d.feePkr,
       active: d.active,
+      delayMinutes: d.delayDate === todayLocal() ? d.delayMinutes : 0,
       workingDays: [...new Set(hours.map((h) => h.weekday))],
       hours,
     };
@@ -88,12 +87,17 @@ export class DoctorsService {
     const updated = await this.schedule.getDoctor(doctorId);
     const upcoming = await this.schedule.liveAppointmentsFor([doctorId], nowLocal());
     const outside: { id: number; startAt: string; patientName: string; patientPhone: string }[] = [];
-    const cache = new Map<string, Set<string>>();
+    const cache = new Map<string, string[]>();
     for (const a of upcoming) {
       const date = a.startAt.slice(0, 10);
-      if (!cache.has(date)) cache.set(date, new Set((await this.schedule.allSlots(updated, date)).map((s) => s.startAt)));
-      if (!cache.get(date)!.has(a.startAt)) {
-        outside.push({ id: a.id, startAt: a.startAt, patientName: a.patient.name, patientPhone: a.patient.phone });
+      if (!cache.has(date)) cache.set(date, (await this.schedule.allSlots(updated, date)).map((s) => s.startAt));
+      const index = cache.get(date)!.indexOf(a.startAt);
+      // Token numbers follow slot order, so later days are renumbered. Today's stay as patients know them.
+      if (date > todayLocal()) {
+        await this.dataSource.manager.update(Appointment, { id: a.id }, { tokenNo: index >= 0 ? index + 1 : null });
+      }
+      if (index < 0 && !a.extra) {
+        outside.push({ id: a.id, startAt: a.startAt, patientName: a.familyMember?.name ?? a.patient.name, patientPhone: a.patient.phone });
       }
     }
     return { doctor: this.view(updated), bookingsOutsideNewHours: outside };

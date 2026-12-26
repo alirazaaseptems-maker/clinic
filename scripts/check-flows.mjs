@@ -125,10 +125,18 @@ const walk = await call('POST', '/appointments/desk', {
 ok(walk.status === 201 && walk.data.source === 'walk_in', 'front desk adds a walk-in for a new patient', walk.data);
 const patientBlocked = await call('POST', '/appointments/desk', { token: ahmed, body: { doctorId: ayesha.id, startAt: walkSlots[1].startAt, source: 'walk_in', phone: '03222222223', name: 'X' } });
 ok(patientBlocked.status === 403, 'patients cannot use the front desk booking');
-const claim = await call('POST', '/auth/register', { body: { name: 'New Walk In', phone: '03222222222', password: 'secret12' } });
+const signUp = { name: 'New Walk In', phone: '03222222222', password: 'secret12' };
+const noCode = await call('POST', '/auth/register', { body: signUp });
+ok(noCode.status === 409 && noCode.data.needsCode === true, 'nobody can claim a walk-in record without the code');
+const deskCode = await call('POST', `/patients/${walk.data.patient.id}/sign-in-code`, { token: desk });
+const wrongCode = await call('POST', '/auth/register', { body: { ...signUp, code: deskCode.data.code === '000000' ? '000001' : '000000' } });
+ok(wrongCode.status === 400, 'a wrong code is refused');
+const claim = await call('POST', '/auth/register', { body: { ...signUp, code: deskCode.data.code } });
 ok(claim.status === 201, 'the walk-in later signs up with the same phone and keeps their visit');
 const claimMine = (await call('GET', '/appointments/mine', { token: claim.data.token })).data;
 ok(claimMine.upcoming.length === 1, 'their visit shows in their app');
+const reuse = await call('POST', '/auth/reset', { body: { phone: '03222222222', code: deskCode.data.code, password: 'another12' } });
+ok(reuse.status === 400, 'a code only works once');
 
 // 7. Doctor's day and hours
 const docDay = (await call('GET', `/appointments/day?date=${dayA}`, { token: drAyesha })).data;
@@ -151,5 +159,117 @@ const ownerNotes = (await call('GET', '/notifications/mine', { token: owner })).
 ok(ownerNotes[0]?.kind === 'daily_report', 'owner can read it in the app');
 const deskReport = await call('POST', '/jobs/morning-report', { token: desk });
 ok(deskReport.status === 403, 'front desk cannot trigger owner jobs');
+
+// 9. Live queue
+const display = (await call('GET', '/queue/display')).data;
+const board = display.doctors.find((d) => d.doctorId === ayesha.id);
+ok(board.nowToken && board.waiting === 2, 'the waiting-room screen shows the current token and 2 waiting', board);
+ok(!JSON.stringify(display).includes('Ahmed Raza') && !JSON.stringify(display).includes('0311'), 'the waiting-room screen has no patient names or phones');
+const myTurn = (await call('GET', '/queue/mine', { token: ahmed })).data.find((q) => q.appointment.doctor.id === ayesha.id);
+ok(myTurn.ahead === 2 && myTurn.expectedAt, 'Ahmed sees 2 people ahead and an expected time', myTurn);
+const early = await call('POST', '/queue/next', { token: drAyesha });
+ok(early.status === 409, 'the doctor must finish the current visit before calling the next');
+const day = async () => (await call('GET', `/appointments/day?date=${today}`, { token: drAyesha })).data;
+const current = (await day()).find((a) => a.status === 'with_doctor');
+const finish = await call('PUT', `/appointments/${current.id}/note`, { token: drAyesha, body: { findings: 'Muscle strain (private)', advice: 'Rest for a week', followUpDate: nextDate([0, 1, 2, 3, 4, 5, 6], 14), finish: true } });
+ok(finish.status === 200 && finish.data.appointment.status === 'completed', 'the doctor writes a note and finishes the visit', finish.data);
+const calls = await Promise.all([1, 2, 3].map(() => call('POST', '/queue/next', { token: drAyesha })));
+ok(calls.filter((c) => c.status === 200).length === 1, '3 taps on "call next" bring in exactly one patient', calls.map((c) => c.status));
+const inNow = (await day()).filter((a) => a.status === 'with_doctor');
+ok(inNow.length === 1 && inNow[0].patient.name === 'Hina Javed', 'the earliest patient waiting goes first');
+const hinaVisit = await call('PUT', `/appointments/${inNow[0].id}/note`, { token: drAyesha, body: { findings: 'SECRET-FINDING', advice: 'Warm water', finish: true } });
+ok(hinaVisit.status === 200, 'Hina is seen');
+const hina = await login('03111111114', 'patient123');
+const hinaMine = (await call('GET', '/appointments/mine', { token: hina })).data;
+ok(JSON.stringify(hinaMine).includes('Warm water') && !JSON.stringify(hinaMine).includes('SECRET-FINDING'), 'the patient reads the advice but never the private findings');
+const deskDay = (await call('GET', `/appointments/day?date=${today}`, { token: desk })).data;
+const hinaRecord = (await call('GET', `/patients/${inNow[0].patient.id}`, { token: desk })).data;
+ok(!JSON.stringify([deskDay, hinaRecord]).includes('SECRET-FINDING'), "the front desk can't see doctors' notes");
+ok((await call('GET', `/appointments/${inNow[0].id}/visit`, { token: desk })).status === 403, 'the front desk cannot open the medical view');
+const drSana = await login('03000000013', 'doctor123');
+ok((await call('GET', `/appointments/${inNow[0].id}/visit`, { token: drSana })).status === 403, "a doctor cannot open another doctor's visit");
+
+// 10. Fees
+const pay = await call('PATCH', `/appointments/${inNow[0].id}/payment`, { token: desk, body: { amount: 2000, method: 'cash' } });
+ok(pay.data.paidPkr === 2000, 'front desk records the fee');
+ok((await call('PATCH', `/appointments/${inNow[0].id}/payment`, { token: hina, body: { amount: 0, method: 'cash' } })).status === 403, 'patients cannot change payments');
+ok((await call('PATCH', `/appointments/${inNow[0].id}/payment`, { token: desk, body: { method: 'cash' } })).status === 400, 'a payment without an amount is refused');
+
+// 11. Family
+const fam = (await call('GET', '/family', { token: ahmed })).data;
+const mother = fam.find((m) => m.relation === 'Mother');
+const famDay = nextDate([1, 2, 3, 4, 6], 5);
+const famSlots = (await call('GET', `/doctors/${ayesha.id}/slots?date=${famDay}`)).data;
+const own = await call('POST', '/appointments', { token: ahmed, body: { doctorId: ayesha.id, startAt: famSlots[0].startAt } });
+const forMother = await call('POST', '/appointments', { token: ahmed, body: { doctorId: ayesha.id, startAt: famSlots[1].startAt, familyMemberId: mother.id } });
+ok(own.status === 201 && forMother.status === 201 && forMother.data.patient.name === mother.name, 'Ahmed books himself and his mother on the same day', forMother.data);
+ok(own.data.tokenNo === 1 && forMother.data.tokenNo === 2, 'token numbers follow the slots');
+const notMine = await call('POST', '/appointments', { token: fatima, body: { doctorId: ayesha.id, startAt: famSlots[2].startAt, familyMemberId: mother.id } });
+ok(notMine.status === 404, "nobody can book for someone else's family");
+
+// 12. Walk-in when no slot is left
+const extra = await call('POST', '/appointments/desk', { token: desk, body: { doctorId: ayesha.id, startAt: `${today} 09:00`, source: 'walk_in', phone: '03222222299', name: 'Late Walk In', extra: true, checkIn: true } });
+const lateNight = extra.status === 400 && /no time left/.test(extra.data.message);
+ok(lateNight || (extra.status === 201 && extra.data.status === 'checked_in' && extra.data.extra), 'a walk-in can be added after the last slot and is checked in', extra.data);
+
+// 13. Running late and days off
+const late = await call('PUT', `/doctors/${ayesha.id}/delay`, { token: drAyesha, body: { minutes: 30 } });
+ok(late.data.delayMinutes === 30, 'the doctor says they are 30 minutes late');
+ok((await call('PUT', `/doctors/${sana.id}/delay`, { token: drAyesha, body: { minutes: 30 } })).status === 403, "a doctor cannot change another doctor's day");
+const dry = await call('POST', `/doctors/${ayesha.id}/time-off`, { token: desk, body: { fromDate: famDay, toDate: famDay, dryRun: true } });
+ok(dry.data.affected.length === 2 && (await call('GET', `/doctors/${ayesha.id}/slots?date=${famDay}`)).data.length > 0, 'a day off first shows the 2 visits it affects, and changes nothing', dry.data);
+const off = await call('POST', `/doctors/${ayesha.id}/time-off`, { token: desk, body: { fromDate: famDay, toDate: famDay, reason: 'Conference', cancelBookings: true } });
+ok(off.data.cancelled === 2, 'the day off cancels those visits');
+ok((await call('GET', `/doctors/${ayesha.id}/slots?date=${famDay}`)).data.length === 0, 'and nobody can book that day');
+const told = (await call('GET', '/notifications/mine', { token: ahmed })).data.filter((n) => n.kind === 'cancellation' && /is away/.test(n.message));
+ok(told.length === 2, 'Ahmed is told about both');
+
+// 14. Accounts
+ok((await call('POST', '/auth/forgot', { body: { phone: '03999999999' } })).status === 200, "forgot password doesn't reveal who has an account");
+const changed = await call('POST', '/auth/password', { token: hina, body: { current: 'patient123', next: 'newpass123' } });
+ok(changed.status === 200 && (await call('GET', '/auth/me', { token: hina })).status === 401, 'changing the password signs out other devices');
+ok((await call('GET', '/auth/me', { token: changed.data.token })).status === 200, 'but not this one');
+const staff = (await call('GET', '/staff', { token: owner })).data;
+const bilalRow = staff.find((x) => x.name === 'Bilal Ahmed');
+const drBilal = await login('03000000012', 'doctor123');
+await call('PATCH', `/staff/${bilalRow.id}/active`, { token: owner, body: { active: false } });
+ok((await call('GET', '/auth/me', { token: drBilal })).status === 401, 'switching off a staff account signs them out at once');
+ok((await call('GET', '/doctors')).data.length === 2, 'and patients can no longer pick that doctor');
+await call('PATCH', `/staff/${bilalRow.id}/active`, { token: owner, body: { active: true } });
+const pub = (await call('GET', '/doctors')).data[0];
+ok(pub.phone === undefined, "doctors' phone numbers are not public");
+let last;
+for (let n = 0; n < 9; n++) last = await call('POST', '/auth/login', { body: { phone: '03111111119', password: 'guess' } });
+ok(last.status === 429, 'guessing passwords is stopped after 8 tries');
+
+// 15. Owner's week
+const week = (await call('GET', '/reports/range?days=7', { token: owner })).data;
+ok(week.length === 7 && week[0].collected > 0 && week[0].avgWait !== null, "the owner's week has fees and waiting times", week[0]);
+ok((await call('GET', '/reports/range', { token: desk })).status === 403, 'only the owner sees it');
+
+// 16. The doctor's numbers and patient histories
+const numbers = async (range, token = drAyesha) => call('GET', `/reports/doctor?range=${range}`, { token });
+const [w7, m30, y12] = await Promise.all(['7d', '30d', '12m'].map((r) => numbers(r)));
+ok(w7.data.buckets.length === 7 && m30.data.buckets.length === 30 && y12.data.buckets.length === 12, 'the doctor sees 7 days, 30 days and 12 months');
+ok(w7.data.seen <= m30.data.seen && m30.data.seen <= y12.data.seen && w7.data.seen > 0, 'and longer periods count more visits', [w7.data.seen, m30.data.seen, y12.data.seen]);
+ok([w7, m30, y12].every(({ data: d }) => d.buckets.reduce((n, b) => n + b.seen, 0) === d.seen && d.newPeople + d.returningPeople === d.people), 'the bars and the new/returning split add up to the totals');
+ok((await numbers('7d', desk)).status === 403 && (await numbers('7d', ahmed)).status === 403, "the front desk and patients can't see a doctor's numbers");
+ok((await call('GET', `/reports/doctor?range=30d&doctorId=${sana.id}`, { token: drAyesha })).data.seen === m30.data.seen, "a doctor asking for another doctor's numbers still gets their own");
+const mineToTreat = (await call('GET', '/my-patients?q=ahmed raza', { token: drAyesha })).data;
+ok(mineToTreat.length >= 1 && mineToTreat[0].name === 'Ahmed Raza', 'the doctor finds a patient by name', mineToTreat);
+const past = (await call('GET', `/my-patients/${mineToTreat[0].patientId}`, { token: drAyesha })).data;
+ok(past.some((v) => v.note?.findings?.includes('142/90')), 'and reads their history with the notes');
+const walkInId = walk.data.patient.id;
+ok((await call('GET', `/my-patients/${walkInId}`, { token: drSana })).status === 403, "a doctor can't open patients they don't treat");
+ok((await call('GET', '/my-patients', { token: desk })).status === 403, "the front desk can't open medical histories");
+
+// 17. Urdu
+const inUrdu = async (path, body) => (await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept-Language': 'ur' }, body: JSON.stringify(body) })).json();
+const isUrdu = (s) => /[\u0600-\u06FF]/.test(s ?? '');
+ok(isUrdu((await inUrdu('/auth/login', { phone: '03111111112', password: 'nope' })).message), 'errors come back in Urdu when asked');
+const both = (await call('GET', '/notifications/mine', { token: ahmed })).data;
+ok(both.length > 3 && both.every((n) => isUrdu(n.messageUr) && !/undefined|null|NaN/.test(n.message + n.messageUr)), 'every patient message exists in both languages', both.find((n) => !isUrdu(n.messageUr)));
+const urduUser = await call('PATCH', '/auth/me', { token: ahmed, body: { lang: 'ur' } });
+ok(urduUser.data.lang === 'ur', "the patient's language is remembered");
 
 console.log(`\nAll ${passed} checks passed (today is ${today}).`);

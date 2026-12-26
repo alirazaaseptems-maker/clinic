@@ -1,97 +1,113 @@
 "use client";
 
+import { t, tx } from "@/lib/lang";
+import { BarChart3, CalendarClock, CalendarPlus, ClipboardList, Clock3, Home, Hourglass, MessageSquare, Stethoscope, User as UserIcon, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { CLINIC_NAME, type Role } from "@/lib/api";
-import { useAuth, useRequireRole } from "@/lib/auth";
+import type { Notification, Role } from "@/lib/api";
+import { useRequireRole } from "@/lib/auth";
+import { useLive } from "@/lib/hooks";
+import { Brand } from "./Brand";
+import { Loading } from "./ui";
 
-const NAV: Record<Role, { href: string; label: string }[]> = {
+type Item = { href: string; label: string; short?: string; icon: LucideIcon };
+
+const DESK: Item[] = [
+  { href: "/desk", label: "Today's queue", short: "Queue", icon: ClipboardList },
+  { href: "/desk/book", label: "New booking", short: "Book", icon: CalendarPlus },
+  { href: "/desk/patients", label: "Patients", icon: Users },
+  { href: "/desk/waitlist", label: "Waitlist", icon: Hourglass },
+  { href: "/desk/hours", label: "Doctor schedules", short: "Schedules", icon: CalendarClock },
+];
+
+const NAV: Record<Role, Item[]> = {
   patient: [
-    { href: "/patient", label: "Book" },
-    { href: "/patient/visits", label: "My visits" },
-    { href: "/patient/messages", label: "Messages" },
+    { href: "/patient", label: "Home", icon: Home },
+    { href: "/patient/book", label: "Book", icon: CalendarPlus },
+    { href: "/patient/visits", label: "My visits", short: "Visits", icon: ClipboardList },
+    { href: "/patient/messages", label: "Messages", icon: MessageSquare },
+    { href: "/account", label: "Account", icon: UserIcon },
   ],
-  reception: [
-    { href: "/desk", label: "Today" },
-    { href: "/desk/book", label: "Add booking" },
-    { href: "/desk/waitlist", label: "Waitlist" },
-    { href: "/desk/hours", label: "Doctor hours" },
-  ],
+  reception: DESK,
   doctor: [
-    { href: "/doctor", label: "My day" },
-    { href: "/doctor/hours", label: "My hours" },
+    { href: "/doctor", label: "Today", icon: Stethoscope },
+    { href: "/doctor/patients", label: "Patient history", short: "Patients", icon: Users },
+    { href: "/doctor/numbers", label: "My numbers", short: "Numbers", icon: BarChart3 },
+    { href: "/doctor/hours", label: "My schedule", short: "Schedule", icon: Clock3 },
   ],
-  owner: [
-    { href: "/owner", label: "Report" },
-    { href: "/desk", label: "Today" },
-    { href: "/desk/book", label: "Add booking" },
-    { href: "/desk/waitlist", label: "Waitlist" },
-    { href: "/desk/hours", label: "Doctor hours" },
-    { href: "/owner/staff", label: "Staff" },
-  ],
+  owner: [{ href: "/owner", label: "Overview", icon: BarChart3 }, ...DESK, { href: "/owner/staff", label: "Team", icon: Stethoscope }],
 };
 
-const ROLE_LABEL: Record<Role, string> = {
-  patient: "Patient",
-  reception: "Front desk",
-  doctor: "Doctor",
-  owner: "Owner",
-};
+const ROLE_LABEL: Record<Role, string> = { patient: "Patient", reception: "Front desk", doctor: "Doctor", owner: "Owner" };
 
+/** The frame around every signed-in page. Patients get a light top bar; staff get the dark side rail. */
 export function Shell({ roles, title, children, actions }: { roles: Role[]; title: string; children: ReactNode; actions?: ReactNode }) {
   const { ready, user } = useRequireRole(roles);
-  const { logout } = useAuth();
   const pathname = usePathname();
-  const router = useRouter();
+  const isPatient = user?.role === "patient";
+  const { data: messages } = useLive<Notification[]>(ready && isPatient ? "/notifications/mine" : null, 30);
+  const unread = pathname === "/patient/messages" ? 0 : (messages ?? []).filter((n) => !n.read).length;
 
   if (!ready || !user) {
+    return <div className="center-page"><div style={{ width: 280 }}><Loading rows={2} /></div></div>;
+  }
+
+  const items = NAV[user.role];
+  // Five fit across a phone. The rest stay reachable from the overview or the account page.
+  const phoneItems = items.slice(0, 5);
+  const link = (i: Item, short = false) => (
+    <Link key={i.href} href={i.href} aria-current={pathname === i.href ? "page" : undefined}>
+      {(short || !isPatient) && <i.icon size={short ? 23 : 20} aria-hidden />}
+      {tx(short ? (i.short ?? i.label) : i.label)}
+      {i.href === "/patient/messages" && unread > 0 && <span className="dot" aria-label={t("{n} new", { n: unread })}>{unread}</span>}
+    </Link>
+  );
+  const page = (
+    <main className="main">
+      <div className="page-head">
+        <h1>{title}</h1>
+        {actions}
+      </div>
+      {children}
+    </main>
+  );
+  const bottom = <nav className="bottom-nav" aria-label={t("Main")}>{phoneItems.map((i) => link(i, true))}</nav>;
+
+  if (isPatient) {
     return (
-      <div className="center-page">
-        <p className="muted">Loading…</p>
+      <div className="patient-app">
+        <header className="topbar">
+          <div className="topbar-inner">
+            <Brand />
+            <nav className="topnav" aria-label={t("Main")}>{items.map((i) => link(i))}</nav>
+          </div>
+        </header>
+        {page}
+        {bottom}
       </div>
     );
   }
-
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link href="/" className="brand">
-            <span className="brand-mark" aria-hidden="true">+</span>
-            {CLINIC_NAME}
+    <div className="staff-app">
+      <aside className="rail">
+        <Brand onInk />
+        <nav aria-label={t("Main")}>{items.map((i) => link(i))}</nav>
+        <div className="rail-foot">
+          <Link href="/account" className="rail-me">
+            <strong>{user.role === "doctor" ? `Dr ${user.name}` : user.name}</strong>
+            <span>{ROLE_LABEL[user.role]}, my account</span>
           </Link>
-          <nav className="nav" aria-label="Main">
-            {NAV[user.role].map((item) => (
-              <Link key={item.href} href={item.href} className={pathname === item.href ? "nav-link active" : "nav-link"}>
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-          <div className="who">
-            <span className="who-name">
-              {user.role === "doctor" ? `Dr ${user.name}` : user.name}
-              <small>{ROLE_LABEL[user.role]}</small>
-            </span>
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => {
-                logout();
-                router.replace("/login");
-              }}
-            >
-              Sign out
-            </button>
-          </div>
         </div>
-      </header>
-      <main className="main">
-        <div className="page-head">
-          <h1>{title}</h1>
-          {actions}
-        </div>
-        {children}
-      </main>
+      </aside>
+      <div>
+        <header className="staff-top">
+          <Brand onInk />
+          <Link href="/account" aria-label="My account"><UserIcon size={22} aria-hidden /></Link>
+        </header>
+        {page}
+      </div>
+      {bottom}
     </div>
   );
 }

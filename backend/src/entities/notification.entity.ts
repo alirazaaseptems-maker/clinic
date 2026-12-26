@@ -9,6 +9,9 @@ export type NotificationKind =
   | 'reschedule'
   | 'waitlist_offer'
   | 'waitlist_expired'
+  | 'your_turn'
+  | 'delay'
+  | 'visit_summary'
   | 'daily_report';
 
 /** Every message the system sends, whichever channel it went through. */
@@ -32,6 +35,10 @@ export class Notification {
 
   @Column({ type: 'text' })
   message: string;
+
+  /** The same message in Urdu. Null for staff messages. */
+  @Column({ type: 'text', nullable: true })
+  messageUr: string | null;
 
   @Column({ type: 'int', nullable: true })
   appointmentId: number | null;

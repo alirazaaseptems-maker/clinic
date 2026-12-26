@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { nowLocal } from '../common/time.js';
 import { Notification, User } from '../entities/index.js';
 import type { NotificationKind } from '../entities/notification.entity.js';
+import type { Message } from './messages.js';
 import { NOTIFICATION_PROVIDER, type NotificationProvider } from './provider.js';
 
 @Injectable()
@@ -16,11 +17,12 @@ export class NotificationsService {
   ) {}
 
   /** Sends a message and keeps a copy, so patients can also read it in the app. Never throws. */
-  async notify(user: Pick<User, 'id' | 'phone'>, kind: NotificationKind, message: string, appointmentId?: number) {
+  async notify(user: Pick<User, 'id' | 'phone' | 'lang'>, kind: NotificationKind, message: string | Message, appointmentId?: number) {
+    const { en, ur } = typeof message === 'string' ? { en: message, ur: null } : message;
     let status: 'sent' | 'failed' = 'sent';
     let error: string | null = null;
     try {
-      await this.provider.send(user.phone, message);
+      await this.provider.send(user.phone, user.lang === 'ur' && ur ? ur : en);
     } catch (e) {
       status = 'failed';
       error = String((e as Error)?.message ?? e).slice(0, 250);
@@ -32,7 +34,8 @@ export class NotificationsService {
         toPhone: user.phone,
         kind,
         channel: this.provider.channel,
-        message,
+        message: en,
+        messageUr: ur,
         appointmentId: appointmentId ?? null,
         status,
         error,

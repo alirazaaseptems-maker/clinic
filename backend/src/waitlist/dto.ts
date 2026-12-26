@@ -14,6 +14,10 @@ export class JoinWaitlistDto {
   @IsString()
   @Length(0, 255)
   note?: string;
+
+  @IsOptional()
+  @IsInt()
+  familyMemberId?: number;
 }
 
 export class DeskJoinWaitlistDto extends JoinWaitlistDto {

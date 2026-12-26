@@ -52,6 +52,14 @@ export function weekday(date: string): number {
   return toDate(date).getUTCDay();
 }
 
+/** Same day of the month `months` away, or the month's last day when it's shorter. */
+export function addMonths(date: string, months: number): string {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7)) - 1 + months;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(Number(date.slice(8, 10)), last))).toISOString().slice(0, 10);
+}
+
 export function minutesBetween(a: string, b: string): number {
   return Math.round((toDate(b).getTime() - toDate(a).getTime()) / 60_000);
 }
@@ -90,6 +98,11 @@ export function humanDateTime(local: string): string {
     .format(d)
     .replace(/\bam\b/, 'AM')
     .replace(/\bpm\b/, 'PM');
+}
+
+/** Age in whole years from a birth year, or null when it isn't known. */
+export function ageFrom(birthYear: number | null | undefined): number | null {
+  return birthYear ? Math.max(0, Number(todayLocal().slice(0, 4)) - birthYear) : null;
 }
 
 /** "8:20 PM" */

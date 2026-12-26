@@ -7,8 +7,9 @@ import { api, getToken, setToken, type Role, type User } from "./api";
 interface AuthState {
   user: User | null;
   loading: boolean;
-  login: (phone: string, password: string) => Promise<User>;
-  register: (name: string, phone: string, password: string) => Promise<User>;
+  /** Any request that answers with a session: login, register, reset, password. */
+  signIn: (path: string, body: unknown) => Promise<User>;
+  setUser: (user: User) => void;
   logout: () => void;
 }
 
@@ -43,15 +44,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (phone: string, password: string) => {
-    const res = await api<{ token: string; user: User }>("/auth/login", { method: "POST", body: { phone, password } });
-    setToken(res.token);
-    setUser(res.user);
-    return res.user;
+  // The server ended the session (password changed, account switched off): go back to sign in.
+  useEffect(() => {
+    const out = () => setUser(null);
+    window.addEventListener("clinic:signed-out", out);
+    return () => window.removeEventListener("clinic:signed-out", out);
   }, []);
 
-  const register = useCallback(async (name: string, phone: string, password: string) => {
-    const res = await api<{ token: string; user: User }>("/auth/register", { method: "POST", body: { name, phone, password } });
+  const signIn = useCallback(async (path: string, body: unknown) => {
+    const res = await api<{ token: string; user: User }>(path, { method: "POST", body });
     setToken(res.token);
     setUser(res.user);
     return res.user;
@@ -62,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, login, register, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, signIn, setUser, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

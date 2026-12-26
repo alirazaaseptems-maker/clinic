@@ -3,8 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, IsNull, Repository } from 'typeorm';
-import { addMinutes, humanDateTime, humanTime, nowLocal, todayLocal } from '../common/time.js';
+import { addMinutes, nowLocal, todayLocal } from '../common/time.js';
 import { Appointment, Notification, User } from '../entities/index.js';
+import { messages } from '../notifications/messages.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ReportsService } from '../reports/reports.service.js';
 import { WaitlistService } from '../waitlist/waitlist.service.js';
@@ -67,7 +68,7 @@ export class JobsService {
       await this.notifications.notify(
         a.patient,
         'reminder_24h',
-        `Reminder: your visit with Dr ${a.doctor.user.name} is on ${humanDateTime(a.startAt)}. Can't make it? Cancel in the app so someone else can have the slot.`,
+        messages.reminderDay(a),
         a.id,
       );
       await this.appointments.update({ id: a.id }, { reminder24hSentAt: now });
@@ -86,7 +87,7 @@ export class JobsService {
       await this.notifications.notify(
         a.patient,
         'reminder_1h',
-        `See you soon: Dr ${a.doctor.user.name} at ${humanTime(a.startAt)}${a.doctor.room ? `, ${a.doctor.room}` : ''}. Ref #${a.id}.`,
+        messages.reminderHour(a),
         a.id,
       );
       await this.appointments.update({ id: a.id }, { reminder1hSentAt: now });

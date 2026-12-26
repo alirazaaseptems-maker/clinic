@@ -1,4 +1,4 @@
-import { addDays, addMinutes, humanTime, minutesBetween, normDateTime, weekday } from './time.js';
+import { addDays, addMonths, addMinutes, humanTime, minutesBetween, normDateTime, weekday } from './time.js';
 import { localDateTime } from './local-datetime.js';
 
 describe('clinic time helpers', () => {
@@ -7,6 +7,11 @@ describe('clinic time helpers', () => {
   });
   it('adds days', () => {
     expect(addDays('2026-02-28', 1)).toBe('2026-03-01');
+  });
+  it('adds months, stopping at the end of short ones', () => {
+    expect(addMonths('2026-12-26', -11)).toBe('2026-01-26');
+    expect(addMonths('2026-03-31', -1)).toBe('2026-02-28');
+    expect(addMonths('2026-12-01', 1)).toBe('2027-01-01');
   });
   it('knows the weekday', () => {
     expect(weekday('2026-12-26')).toBe(6); // Saturday

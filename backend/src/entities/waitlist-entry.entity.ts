@@ -2,6 +2,7 @@ import { localDateTime } from '../common/local-datetime.js';
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, type Relation } from 'typeorm';
 import type { WaitlistStatus } from '../common/roles.js';
 import { Doctor } from './doctor.entity.js';
+import { FamilyMember } from './family-member.entity.js';
 import { User } from './user.entity.js';
 
 /**
@@ -28,6 +29,14 @@ export class WaitlistEntry {
   @ManyToOne(() => User, { eager: true })
   @JoinColumn({ name: 'patientId' })
   patient: Relation<User>;
+
+  /** Set when the place is for a family member rather than the account holder. */
+  @Column({ type: 'int', nullable: true })
+  familyMemberId: number | null;
+
+  @ManyToOne(() => FamilyMember, { eager: true, nullable: true })
+  @JoinColumn({ name: 'familyMemberId' })
+  familyMember: Relation<FamilyMember> | null;
 
   @Column({ type: 'date' })
   date: string;

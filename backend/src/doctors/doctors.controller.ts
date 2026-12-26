@@ -40,6 +40,15 @@ export class DoctorsController {
     return this.schedule.freeSlots(id, d);
   }
 
+  /** The front desk also sees the slot that is running right now. */
+  @Roles('reception', 'owner')
+  @Get(':id/desk-slots')
+  deskSlots(@Param('id', ParseIntPipe) id: number, @Query('date') date?: string) {
+    const d = date || todayLocal();
+    if (!isValidDate(d)) throw new BadRequestException('Date must look like 2026-12-31');
+    return this.schedule.freeSlots(id, d, undefined, true);
+  }
+
   /** Free-slot count for each of the next N days (default 14). */
   @Public()
   @Get(':id/availability')

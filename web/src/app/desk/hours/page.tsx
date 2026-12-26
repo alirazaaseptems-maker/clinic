@@ -1,34 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { HoursEditor } from "@/components/HoursEditor";
+import { useState } from "react";
+import { ScheduleEditor } from "@/components/ScheduleEditor";
 import { Shell } from "@/components/Shell";
-import { api, type Doctor } from "@/lib/api";
+import { Empty, Loading, Segmented } from "@/components/ui";
+import type { Doctor } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { useLive } from "@/lib/hooks";
 
 export default function DeskHours() {
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [doctorId, setDoctorId] = useState<number | null>(null);
-  useEffect(() => {
-    api<Doctor[]>("/doctors/all").then((d) => {
-      setDoctors(d);
-      if (d.length) setDoctorId(d[0].id);
-    });
-  }, []);
-  const doctor = doctors.find((d) => d.id === doctorId);
-
+  const { user } = useAuth();
+  const { data, reload } = useLive<Doctor[]>(user && user.role !== "patient" && user.role !== "doctor" ? "/doctors/all" : null, 0);
+  const [picked, setPicked] = useState<number | null>(null);
+  const doctor = data?.find((d) => d.id === picked) ?? data?.[0];
   return (
-    <Shell roles={["reception", "owner"]} title="Doctor hours">
-      <div className="stack">
-        <div className="row">
-          <label htmlFor="doc" style={{ fontWeight: 600 }}>Doctor</label>
-          <select id="doc" value={doctorId ?? ""} onChange={(e) => setDoctorId(Number(e.target.value))} style={{ minHeight: 40, padding: "4px 8px", border: "1px solid #b9c3be", borderRadius: 8 }}>
-            {doctors.map((d) => <option key={d.id} value={d.id}>Dr {d.name} · {d.specialty}</option>)}
-          </select>
-        </div>
-        {doctor && (
-          <div className="card">
-            <HoursEditor key={doctor.id} doctor={doctor} onSaved={(u) => setDoctors((list) => list.map((d) => (d.id === u.id ? u : d)))} />
-          </div>
+    <Shell roles={["reception", "owner"]} title="Doctor schedules">
+      <div className="stack" style={{ maxWidth: 820 }}>
+        {!data ? <Loading /> : !doctor ? <div className="card"><Empty title="No doctors yet">The owner can add doctors on the Team page.</Empty></div> : (
+          <>
+            <div><Segmented label="Doctor" value={String(doctor.id)} onChange={(v) => setPicked(Number(v))} options={data.map((d) => ({ value: String(d.id), label: `Dr ${d.name}${d.active ? "" : " (off)"}` }))} /></div>
+            <ScheduleEditor key={doctor.id} doctor={doctor} onChanged={reload} />
+          </>
         )}
       </div>
     </Shell>

@@ -1,34 +1,48 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { activeLang, t } from '../lang';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { api, type Day, type Slot } from '../api';
-import { dayLabel, time12, todayLocal } from '../format';
+import { dayLabel, dayParts, time12, todayLocal } from '../format';
 import { colors, radius } from '../theme';
+import { Loading, Notice, T } from './ui';
 
-/** Next 14 days, each with how many slots are free. */
-export function DayPicker({ doctorId, value, onChange, refreshKey }: { doctorId: number; value: string; onChange: (d: string) => void; refreshKey?: number }) {
-  const [days, setDays] = useState<Day[]>([]);
+/** Next 14 days. Starts on the first day with a free time, so nobody lands on an empty screen. */
+export function DayPicker({ doctorId, value, onChange, refreshKey = 0 }: { doctorId: number; value: string | null; onChange: (d: string) => void; refreshKey?: number }) {
+  const [days, setDays] = useState<Day[] | null | 'failed'>(null);
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const picked = useRef({ value, onChange });
+  picked.current = { value, onChange };
   useEffect(() => {
-    api<Day[]>(`/doctors/${doctorId}/availability?from=${todayLocal()}&days=14`).then(setDays).catch(() => setDays([]));
+    let old = false;
+    api<Day[]>(`/doctors/${doctorId}/availability?from=${todayLocal()}&days=14`)
+      .then((list) => {
+        if (old) return;
+        setDays(list);
+        const first = list.find((d) => d.free > 0) ?? list.find((d) => d.working);
+        if (!picked.current.value && first) picked.current.onChange(first.date);
+      })
+      .catch(() => { if (!old) setDays('failed'); });
+    return () => { old = true; };
   }, [doctorId, refreshKey]);
+  if (!days) return <Loading />;
+  if (days === 'failed') return <Notice kind="error">{t("The days didn't load. Check your connection and choose the doctor again.")}</Notice>;
+  const ur = activeLang() === 'ur';
+  // Phones differ in how a sideways list starts in right-to-left. Laying it out
+  // reversed and starting at the far end puts today on the right everywhere.
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
-      {days.map((d) => {
-        const [wd, dd, mm] = dayLabel(d.date).split(' ');
-        const selected = d.date === value;
-        const note = !d.working ? 'Off' : d.free === 0 ? (d.date === todayLocal() ? 'None left' : 'Full') : `${d.free} free`;
+    <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} onContentSizeChange={() => { if (ur) strip.current?.scrollToEnd({ animated: false }); }} style={{ marginHorizontal: -18, direction: 'ltr' }} contentContainerStyle={{ gap: 8, paddingHorizontal: 18 }}>
+      {(ur ? [...days].reverse() : days).map((d) => {
+        const [wd, dd, mm] = dayParts(d.date);
+        const on = d.date === value;
+        const today = d.date === todayLocal();
+        const note = d.away ? t('Away') : !d.working ? t('Off') : d.free ? t('{n} free', { n: d.free }) : today ? t('None left') : t('Full');
+        const fg = on ? '#FFFFFF' : d.working ? colors.text : colors.muted;
         return (
-          <Pressable
-            key={d.date}
-            disabled={!d.working}
-            onPress={() => onChange(d.date)}
-            accessibilityRole="button"
-            accessibilityState={{ selected, disabled: !d.working }}
-            accessibilityLabel={`${dayLabel(d.date)}, ${note}`}
-            style={[styles.day, selected && styles.daySelected, !d.working && styles.dayOff]}
-          >
-            <Text style={[styles.dayWd, selected && styles.onPrimary]}>{wd}</Text>
-            <Text style={[styles.dayDate, selected && styles.onPrimary]}>{dd} {mm}</Text>
-            <Text style={[styles.dayFree, selected && styles.onPrimary, d.working && d.free === 0 && !selected && { color: colors.warn }, !d.working && { color: colors.muted }]}>{note}</Text>
+          <Pressable key={d.date} disabled={!d.working} onPress={() => onChange(d.date)} accessibilityRole="button" accessibilityState={{ selected: on, disabled: !d.working }} accessibilityLabel={`${dayLabel(d.date)}, ${note}`} style={[styles.day, on && styles.on, !d.working && styles.off]}>
+            <T kind="small" style={{ textAlign: 'center' }} color={on ? '#FFFFFF' : colors.muted}>{today ? t('Today') : wd}</T>
+            <T kind="h2" color={fg}>{dd}</T>
+            <T kind="small" color={on ? '#FFFFFF' : colors.muted}>{mm}</T>
+            <T kind="small" color={on ? '#FFFFFF' : d.free ? colors.ok : d.working ? '#5C3D00' : colors.muted}>{note}</T>
           </Pressable>
         );
       })}
@@ -36,65 +50,55 @@ export function DayPicker({ doctorId, value, onChange, refreshKey }: { doctorId:
   );
 }
 
-/** Free slots for one day. Taken slots are never shown. */
-export function SlotPicker({
-  doctorId,
-  date,
-  value,
-  onChange,
-  refreshKey,
-  onLoaded,
-}: {
-  doctorId: number;
-  date: string;
-  value: string | null;
-  onChange: (s: string) => void;
-  refreshKey?: number;
-  onLoaded?: (s: Slot[]) => void;
-}) {
-  const key = `${doctorId}|${date}|${refreshKey ?? 0}`;
-  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[] } | null>(null);
+/** Free times for one day. Taken times are never shown. */
+export function SlotPicker({ doctorId, date, value, onChange, refreshKey = 0, onLoaded }: { doctorId: number; date: string; value: string | null; onChange: (s: string) => void; refreshKey?: number; onLoaded?: (s: Slot[]) => void }) {
+  const key = `${doctorId}|${date}|${refreshKey}`;
+  const [loaded, setLoaded] = useState<{ key: string; slots: Slot[] | null } | null>(null);
   useEffect(() => {
+    let old = false;
     api<Slot[]>(`/doctors/${doctorId}/slots?date=${date}`)
-      .then((s) => {
-        setLoaded({ key, slots: s });
-        onLoaded?.(s);
+      .then((slots) => {
+        if (old) return;
+        setLoaded({ key, slots });
+        onLoaded?.(slots);
       })
-      .catch(() => setLoaded({ key, slots: [] }));
+      .catch(() => { if (!old) setLoaded({ key, slots: null }); });
+    return () => { old = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  const slots = loaded?.key === key ? loaded.slots : null;
-  if (!slots) return <ActivityIndicator color={colors.primary} style={{ marginVertical: 12 }} />;
+  if (loaded?.key !== key) return <Loading />;
+  if (!loaded.slots) return <Notice kind="error">{t("The times didn't load. Check your connection and pick the day again.")}</Notice>;
+  const hour = (s: Slot) => Number(s.startAt.slice(11, 13));
+  const groups: [string, Slot[]][] = [
+    [t('Morning'), loaded.slots.filter((s) => hour(s) < 12)],
+    [t('Afternoon'), loaded.slots.filter((s) => hour(s) >= 12 && hour(s) < 17)],
+    [t('Evening'), loaded.slots.filter((s) => hour(s) >= 17)],
+  ];
   return (
-    <View style={styles.slots}>
-      {slots.map((s) => {
-        const selected = value === s.startAt;
-        return (
-          <Pressable
-            key={s.startAt}
-            onPress={() => onChange(s.startAt)}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            style={[styles.slot, selected && styles.slotSelected]}
-          >
-            <Text style={[styles.slotText, selected && styles.onPrimary]}>{time12(s.startAt)}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={{ gap: 14 }}>
+      {groups.filter(([, list]) => list.length).map(([label, list]) => (
+        <View key={label} style={{ gap: 8 }}>
+          <T kind="strong" color={colors.muted}>{label}</T>
+          <View style={styles.slots}>
+            {list.map((s) => {
+              const on = value === s.startAt;
+              return (
+                <Pressable key={s.startAt} onPress={() => onChange(s.startAt)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.slot, activeLang() === 'ur' && { flexBasis: '48%' }, on && styles.on]}>
+                  <T kind="strong" color={on ? '#FFFFFF' : colors.text}>{time12(s.startAt)}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  day: { width: 82, paddingVertical: 10, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: radius, backgroundColor: colors.surface, gap: 2 },
-  daySelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  dayOff: { backgroundColor: colors.surface2 },
-  dayWd: { fontSize: 12, fontWeight: '700', color: colors.text },
-  dayDate: { fontWeight: '700', color: colors.text },
-  dayFree: { fontSize: 12, color: colors.ok },
-  onPrimary: { color: colors.onPrimary },
+  day: { width: 80, paddingVertical: 9, alignItems: 'center', borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 14, backgroundColor: colors.surface },
+  on: { backgroundColor: colors.primary, borderColor: colors.primary },
+  off: { backgroundColor: 'transparent', borderColor: colors.line },
   slots: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  slot: { width: '31%', minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  slotSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  slotText: { fontWeight: '700', color: colors.text },
+  slot: { flexBasis: '31%', paddingHorizontal: 2, minHeight: 50, borderWidth: 1, borderColor: colors.lineStrong, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
 });

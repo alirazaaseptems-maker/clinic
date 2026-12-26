@@ -1,109 +1,104 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Send } from "lucide-react";
+import { useState } from "react";
+import { DayNav } from "@/components/DayNav";
 import { Shell } from "@/components/Shell";
-import { Notice, Stat } from "@/components/ui";
+import { TrendChart } from "@/components/TrendChart";
+import { Empty, Loading, Notice, Segmented, useToast } from "@/components/ui";
 import { api, type DailyReport } from "@/lib/api";
-import { addDays, longDay, time12, todayLocal } from "@/lib/format";
+import { useAuth } from "@/lib/auth";
+import { addDays, dayLabel, longDay, rs, todayLocal, WEEKDAYS_SHORT } from "@/lib/format";
+import { useLive } from "@/lib/hooks";
 
-export default function OwnerReport() {
-  const [date, setDate] = useState(todayLocal());
-  const [report, setReport] = useState<DailyReport | null>(null);
-  const [morning, setMorning] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+type Totals = DailyReport["totals"] & { date: string };
+type Metric = "completed" | "collected" | "noShows" | "avgWait";
+const METRICS: { value: Metric; label: string }[] = [
+  { value: "completed", label: "Patients seen" },
+  { value: "collected", label: "Fees" },
+  { value: "noShows", label: "Missed" },
+  { value: "avgWait", label: "Average wait" },
+];
+const show = (m: Metric, v: number | null) => (v === null ? "–" : m === "collected" ? (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v)) : m === "avgWait" ? `${v} min` : String(v));
 
-  const load = useCallback(() => {
-    api<DailyReport>(`/reports/daily?date=${date}`).then(setReport).catch((e) => setMsg({ kind: "error", text: e.message }));
-  }, [date]);
-  useEffect(() => {
-    load();
-  }, [load]);
-  useEffect(() => {
-    api<{ text: string }>(`/reports/morning`).then((r) => setMorning(r.text)).catch(() => {});
-  }, []);
+export default function OwnerOverview() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const on = user?.role === "owner";
+  const today = todayLocal();
+  const [date, setDate] = useState(today);
+  const [metric, setMetric] = useState<Metric>("completed");
+  const [days, setDays] = useState<7 | 30>(7);
+  // The chart keeps today at its right edge unless an older or later day is picked.
+  const to = date > today || date < addDays(today, 1 - days) ? date : today;
+  const week = useLive<Totals[]>(on ? `/reports/range?to=${to}&days=${days}` : null, 60);
+  const report = useLive<DailyReport>(on ? `/reports/daily?date=${date}` : null, 30);
+  const morning = useLive<{ text: string }>(on ? "/reports/morning" : null, 0);
+  const t = report.data?.totals;
 
-  async function sendNow() {
+  async function send() {
     try {
-      const r = await api<{ sent: number }>("/jobs/morning-report", { method: "POST" });
-      setMsg({ kind: "success", text: `Morning report sent to ${r.sent} owner account${r.sent === 1 ? "" : "s"}.` });
+      await api("/jobs/morning-report", { method: "POST" });
+      toast.ok("Morning message sent");
     } catch (e) {
-      setMsg({ kind: "error", text: (e as Error).message });
+      toast.fail(e);
     }
   }
 
-  const t = report?.totals;
   return (
-    <Shell roles={["owner"]} title="Clinic report">
-      <div className="stack">
-        <div className="row">
-          <button className="btn btn-sm" onClick={() => setDate(addDays(date, -1))}>Previous day</button>
-          <input type="date" aria-label="Date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ minHeight: 36, padding: "4px 8px", border: "1px solid #b9c3be", borderRadius: 8 }} />
-          <button className="btn btn-sm" onClick={() => setDate(addDays(date, 1))}>Next day</button>
-          <strong>{longDay(date)}</strong>
-        </div>
-        {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-        {!t ? (
-          <p className="muted">Loading…</p>
-        ) : (
-          <>
-            <div className="stats">
-              <Stat label="Booked" value={t.booked} hint={`of ${t.totalSlots} slots`} />
-              <Stat label="Free" value={t.free} hint="slots not booked" />
-              <Stat label="Cancelled" value={t.cancelled} />
-              <Stat label="Full" value={`${t.fillRate}%`} />
-              <Stat label="Seen" value={t.completed} />
-              <Stat label="No-shows" value={t.noShows} />
-              <Stat label="Filled from waitlist" value={t.fromWaitlist} />
-              <Stat label="Walk-ins" value={t.walkIns} hint={`${t.phoneBookings} by phone`} />
-            </div>
-            <div className="card" style={{ padding: 0 }}>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Doctor</th>
-                      <th className="num">Booked</th>
-                      <th className="num">Free</th>
-                      <th className="num">Cancelled</th>
-                      <th className="num">No-shows</th>
-                      <th className="num">Waiting</th>
-                      <th>How full</th>
-                      <th>Free times</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report!.doctors.map((d) => (
-                      <tr key={d.doctorId}>
-                        <td><div style={{ fontWeight: 600 }}>Dr {d.doctorName}</div><div className="muted small">{d.specialty}</div></td>
-                        <td className="num">{d.booked} / {d.totalSlots}</td>
-                        <td className="num">{d.free}</td>
-                        <td className="num">{d.cancelled}</td>
-                        <td className="num">{d.noShows}</td>
-                        <td className="num">{d.waiting}</td>
-                        <td>
-                          <div className="bar" role="img" aria-label={`${d.fillRate}% full`}><span style={{ width: `${d.fillRate}%` }} /></div>
-                          <div className="muted small">{d.fillRate}%</div>
-                        </td>
-                        <td className="small">{d.freeTimes.length ? d.freeTimes.slice(0, 8).map((x) => time12(x)).join(", ") + (d.freeTimes.length > 8 ? ` +${d.freeTimes.length - 8} more` : "") : "None"}</td>
-                      </tr>
-                    ))}
-                    {report!.doctors.length === 0 && (
-                      <tr><td colSpan={8} className="muted">No doctor works on this day.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </>
-        )}
-        <div className="card stack">
-          <div className="card-head">
-            <h2>Morning message</h2>
-            <button className="btn btn-sm" onClick={sendNow}>Send it to me now</button>
+    <Shell roles={["owner"]} title={date === today ? "Today at the clinic" : longDay(date)} actions={<DayNav date={date} onChange={setDate} />}>
+      <div className="stack-lg">
+        {(report.error || week.error) && <Notice kind="error">{report.error ?? week.error}</Notice>}
+        {!t ? <Loading rows={2} /> : (
+          <div className="figures">
+            <div className="figure"><span>Patients seen</span><b className="num">{t.completed}</b><span className="muted">of {t.booked} booked</span></div>
+            <div className="figure"><span>Fees collected</span><b className="num">{rs(t.collected)}</b><span className="muted">{t.completed ? `${rs(Math.round(t.collected / t.completed))} per patient` : "None yet"}</span></div>
+            <div className="figure"><span>Average wait</span><b className="num">{t.avgWait === null ? "–" : `${t.avgWait} min`}</b><span className="muted">from check-in to going in</span></div>
+            <div className="figure"><span>Missed or cancelled</span><b className="num">{t.noShows + t.cancelled}</b><span className="muted">{t.noShows} missed, {t.cancelled} cancelled</span></div>
           </div>
-          <p className="muted small" style={{ margin: 0 }}>Goes out every morning at the time set in the API settings (8:00 AM by default).</p>
-          {morning && <pre className="report">{morning}</pre>}
-        </div>
+        )}
+        <section className="card stack">
+          <div className="between">
+            <Segmented label="Period" value={String(days)} onChange={(v) => setDays(v === "7" ? 7 : 30)} options={[{ value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }]} />
+            <Segmented label="Show" value={metric} onChange={setMetric} options={METRICS} />
+          </div>
+          {!week.data ? <Loading rows={2} /> : (
+            <TrendChart label={`${METRICS.find((m) => m.value === metric)!.label} by day`} picked={date} onPick={setDate} bars={week.data.map((d) => ({
+              key: d.date,
+              label: d.date === today ? "Today" : days === 7 ? `${WEEKDAYS_SHORT[new Date(`${d.date}T00:00:00Z`).getUTCDay()]} ${Number(d.date.slice(8))}` : dayLabel(d.date).replace(",", "").split(" ").slice(1).join(" "),
+              detail: longDay(d.date),
+              value: d[metric],
+              display: show(metric, d[metric]),
+            }))} />
+          )}
+        </section>
+        <section className="card" style={{ padding: 0 }}>
+          <h2 style={{ padding: "20px 20px 8px" }}>By doctor</h2>
+          {report.data && report.data.doctors.length === 0 ? <Empty title="No doctor works on this day" /> : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Doctor</th><th>Day filled</th><th className="r">Seen</th><th className="r">Missed</th><th className="r">Cancelled</th><th className="r">On waitlist</th><th className="r">Average wait</th><th className="r">Fees</th></tr></thead>
+                <tbody>
+                  {(report.data?.doctors ?? []).map((d) => (
+                    <tr key={d.doctorId}>
+                      <td><div className="strong">Dr {d.doctorName}</div><div className="muted small">{d.specialty}</div></td>
+                      <td><div className="meter" aria-hidden><span style={{ width: `${d.fillRate}%` }} /></div><div className="small">{d.booked} of {d.totalSlots} times</div></td>
+                      <td className="r">{d.completed}</td><td className="r">{d.noShows}</td><td className="r">{d.cancelled}</td><td className="r">{d.waiting}</td>
+                      <td className="r">{d.avgWait === null ? "–" : `${d.avgWait} min`}</td><td className="r">{rs(d.collected)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <section className="card stack">
+          <div className="between">
+            <div><h2>Morning message</h2><p className="muted">Sent to you every day at the time set for the clinic, normally 8:00 AM.</p></div>
+            <button className="btn btn-sm" onClick={send}><Send size={17} aria-hidden />Send it now</button>
+          </div>
+          {morning.data && <p className="prewrap">{morning.data.text}</p>}
+        </section>
       </div>
     </Shell>
   );

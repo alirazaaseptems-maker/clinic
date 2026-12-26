@@ -1,6 +1,23 @@
 # Clinic appointment system
 
-A plain booking system for a clinic, with no AI. Patients book a free slot with a doctor, get reminders, and cancel or move their visit themselves. Cancelled slots go to the waitlist automatically. The front desk adds walk-ins and phone bookings in the same schedule, doctors see their day, and the owner gets a morning report.
+A plain booking and queue system for a clinic, with no AI. Patients book a time, get a token number and follow the queue from their phone. The front desk checks people in and takes the fee, the doctor calls the next patient and writes the visit note, and the owner sees how the week is going.
+
+## Who sees what
+
+| | Patient | Front desk | Doctor | Owner |
+| --- | --- | --- | --- | --- |
+| Book, move, cancel | Own and family | Everyone | | Everyone |
+| Live queue | Own place in it | All doctors | Own patients | All doctors |
+| Check in, take fees | | Yes | | Yes |
+| Call next patient | | Yes | Yes | Yes |
+| Doctor's advice | Own and family | | Yes | |
+| Doctor's private findings | | | Only for patients they see | |
+| Hours, days off, running late | | All doctors | Own | All doctors |
+| Patient history with notes | | | Patients they treat | |
+| Numbers for 7 days, 30 days, 12 months | | | Own | 7 and 30 days, whole clinic |
+| Team accounts | | | | Yes |
+
+The waiting-room screen (`/display`) is public and shows token numbers only, never names.
 
 This project is separate from the LMS. It has its own folder, its own MySQL container (`clinic-mysql`, port 3307) and its own ports (API 4000, web 3000).
 
@@ -37,7 +54,7 @@ Sample sign-ins (phone / password):
 | Dr Sana Malik | 03000000013 | doctor123 |
 | Patient (Ahmed Raza) | 03111111111 | patient123 |
 
-`./start-clinic.sh --seed` wipes the clinic database and loads the sample again. `./start-clinic.sh --no-mobile` starts only the API and web app. Ctrl+C stops everything.
+`./start-clinic.sh --seed` wipes the clinic database and loads the sample again, with a queue already moving today. `./start-clinic.sh --no-mobile` starts only the API and web app. Ctrl+C stops everything.
 
 ### Running the parts yourself
 
@@ -54,23 +71,17 @@ cd ../mobile && cp .env.example .env && npm install && npx expo start    # mobil
 
 `./start-clinic.sh` does this for you. If you start the phone app by hand instead: install Expo Go, run `npx expo start -c` in `mobile/` and scan the QR code. On a phone, `localhost` means the phone itself, so in `mobile/.env` set `EXPO_PUBLIC_API_URL` to your Mac's Wi-Fi address, for example `http://192.168.1.20:4000/api` (find it with `ipconfig getifaddr en0`). The phone and Mac must be on the same Wi-Fi. After you change `mobile/.env`, restart with `npx expo start -c` so the app picks up the new address. The sign-in screen shows the server address it's using, and if the phone can't reach it, the error says so, so you can tell a connection problem from a wrong password. If the Mac asks whether to allow incoming connections for node, choose Allow.
 
-## How it works
+## How a visit works
 
-The flow, screen by screen:
-
-1. **Doctor sets hours.** Working days, one or more sessions per day (e.g. 9–1 and 5–8), and the length of a visit. Slots are made from these hours, so nothing can be booked outside them. Changing hours keeps existing bookings and lists any that now fall outside, so the front desk can call those patients.
-2. **Patient signs in** with their phone number and a password. If the front desk added them before as a walk-in, signing up with the same number keeps their history.
-3. **Patient picks a doctor**, then **a day** (each day shows how many slots are free), then **a free slot**. Taken slots never show.
-4. **Confirmation** shows straight away and a confirmation message is sent.
-5. **Reminders** go out 24 hours and 1 hour before. A visit booked less than a day ahead skips the 24-hour one, and one booked less than an hour ahead skips both.
-6. **Cancel or change time** from the app, no phone call.
-7. **Waitlist.** When a day is full, the patient joins the waitlist. When any visit that day is cancelled or moved, the slot goes to the first person waiting and is held for them for 30 minutes. Nobody else can book it while it's held. If they decline or don't answer, it moves to the next person.
-8. **Front desk, today:** every visit of the day with check in, seen, no-show and cancel.
-9. **Front desk, add booking:** walk-ins and phone bookings, searching existing patients by phone or adding a new one.
-10. **Front desk, waitlist:** who's waiting for each doctor and day, offer a particular free slot to someone, or remove them.
-11. **Doctor's day:** their own list only, and their working hours.
-12. **Owner's report:** booked, free, cancelled, seen, no-shows, walk-ins and waitlist fills per doctor for any day, plus the free times left.
-13. **Morning message** to the owner at 8:00 AM with today's plan and yesterday's result. The owner can also send it now from the report page.
+1. **Doctor's hours** make the slots: one or more sessions a day, and the length of a visit. Days off remove them.
+2. **Booking.** The patient picks who it's for, a doctor, a day and a free time, and gets a token number. The front desk can do the same for walk-ins and callers. If a day is full, they join the waitlist.
+3. **Reminders** go out 24 hours and 1 hour before.
+4. **Check-in.** The front desk taps Check in when the patient arrives. The patient's phone now shows how many people are ahead and roughly when they'll go in.
+5. **Call next.** The doctor finishes one visit and calls the next. That token lights up on the patient's phone and the waiting-room screen. People who have checked in go in order of their booked time.
+6. **Visit note.** Findings stay with the doctors. Advice and the follow-up date go to the patient's app.
+7. **Fee.** The front desk records cash, card or mobile wallet.
+8. **Cancelled time?** It's offered to the first person on the waitlist and held for them for 30 minutes.
+9. **Morning message** to the owner at 8:00 AM with today's plan and yesterday's result.
 
 ### Rules worth knowing
 
@@ -78,6 +89,25 @@ The flow, screen by screen:
 - A patient booking in the app can hold one visit per doctor per day. The front desk can book more.
 - Times are stored as clinic-local wall-clock times (`CLINIC_TIMEZONE`, default Asia/Karachi).
 - A walk-in or phone booking needs only a name and phone. That patient can sign up later with the same number.
+
+- **Token numbers** follow the slot's place in the day. If the hours change, later days are renumbered and today keeps its numbers.
+- **Family.** One phone number can book for up to 12 other people. The one-visit-per-doctor-per-day limit is per person.
+- **No slot left?** The front desk can add someone after the last patient of the day.
+
+### English and Urdu
+
+Everything a patient sees is in both languages: the web pages, the phone app, messages and errors. They switch with the button on the sign-in page or under Account. Staff screens are in English.
+
+- The words are in `web/src/lib/ur.ts`. `mobile/src/ur.ts` is a copy, so change both. A sentence without a translation is a type error.
+- Messages are in `backend/src/notifications/messages.ts`, errors in `backend/src/common/urdu-errors.filter.ts`.
+- Digits stay 0-9 in Urdu, so a token on the phone looks the same as on the waiting-room screen.
+
+### Accounts
+
+- A phone number that the front desk added first can only be claimed with a 6-digit code, so nobody can open someone else's record by knowing their number.
+- Forgot password sends the same kind of code. **Until real SMS is connected, codes only appear in `.logs/api.log`.** The front desk can also show a patient a code from Patients, Help them sign in.
+- Changing a password, or switching an account off, signs out every other session at once. After 8 wrong passwords, a number has to wait 15 minutes.
+- `start-clinic.sh` gives each computer its own `JWT_SECRET`. In production the API refuses to start with the sample one.
 
 ### Messages (SMS / WhatsApp)
 
@@ -96,10 +126,14 @@ Every message (confirmation, reminders, cancellation, waitlist offer, morning re
 
 ## Checks
 
+**Design.** `npx impeccable detect web/src` checks the interface code against [Impeccable](https://github.com/pbakaus/impeccable)'s design rules. With the app running, `npx impeccable detect http://localhost:3000/login` checks a real page.
+
+**Behaviour.**
+
 ```bash
 cd backend && npm test          # unit tests for the time rules
 npm run seed                    # fresh sample data, then with the API running:
-node ../scripts/check-flows.mjs # 36 end-to-end checks
+node ../scripts/check-flows.mjs # 85 end-to-end checks
 ```
 
 The flow checks cover sign-in, booking, double booking (including 5 at once), booking outside hours, moving a visit, cancel to waitlist offer, the held slot, accept, decline moving the offer on, walk-ins and sign-up afterwards, the doctor's own list and hours, roles, and the daily and morning reports.

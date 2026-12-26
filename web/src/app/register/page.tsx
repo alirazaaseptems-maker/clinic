@@ -1,19 +1,23 @@
 "use client";
 
+import { activeLang, t } from "@/lib/lang";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { AuthFrame } from "@/components/AuthFrame";
 import { PasswordField } from "@/components/PasswordField";
 import { Notice } from "@/components/ui";
-import { CLINIC_NAME } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { signIn } = useAuth();
   const router = useRouter();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -22,45 +26,48 @@ export default function RegisterPage() {
     setBusy(true);
     setError(null);
     try {
-      await register(name, phone, password);
+      await signIn("/auth/register", { name: name.trim(), phone, password, lang: activeLang(), ...(needsCode ? { code } : {}) });
       router.replace("/patient");
     } catch (err) {
-      setError((err as Error).message);
-    } finally {
+      if (err instanceof ApiError && err.needsCode) setNeedsCode(true);
+      else setError((err as Error).message);
       setBusy(false);
     }
   }
 
   return (
-    <div className="center-page">
-      <div className="auth">
-        <Link href="/" className="brand">
-          <span className="brand-mark" aria-hidden="true">+</span>
-          {CLINIC_NAME}
-        </Link>
-        <form className="card form" onSubmit={submit}>
-          <h1>Create your account</h1>
-          <p className="muted small" style={{ margin: 0 }}>Been to the clinic before? Use the same phone number and your past visits will show up.</p>
-          {error && <Notice kind="error">{error}</Notice>}
-          <div className="field">
-            <label htmlFor="name">Full name</label>
-            <input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} />
-          </div>
-          <div className="field">
-            <label htmlFor="phone">Phone number</label>
-            <input id="phone" inputMode="tel" autoComplete="tel" placeholder="03001234567" value={phone} onChange={(e) => setPhone(e.target.value)} required />
-          </div>
-          <div className="field">
-            <label htmlFor="password">Password</label>
-            <PasswordField id="password" autoComplete="new-password" minLength={6} value={password} onChange={setPassword} />
-            <span className="muted small">At least 6 characters</span>
-          </div>
-          <button className="btn btn-primary btn-block" disabled={busy}>{busy ? "Creating…" : "Create account"}</button>
-          <p className="muted small" style={{ margin: 0 }}>
-            Already have one? <Link href="/login">Sign in</Link>
-          </p>
-        </form>
+    <AuthFrame>
+      <div>
+        <h1>{needsCode ? t("Check your messages") : t("Create your account")}</h1>
+        <p className="muted" style={{ marginTop: 6 }}>
+          {needsCode ? t("You've been to this clinic before. To keep your visits private, enter the 6-digit code we sent you.") : t("Been here before? Use the same phone number and your visits will be waiting for you.")}
+        </p>
       </div>
-    </div>
+      <form className="form" onSubmit={submit}>
+        {error && <Notice kind="error">{error}</Notice>}
+        {needsCode ? (
+          <div className="field">
+            <label htmlFor="code">{t("6-digit code")}</label>
+            <input id="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoFocus required />
+            <span className="hint">{t("No message? The front desk can give you a code.")}</span>
+          </div>
+        ) : (
+          <>
+            <div className="field">
+              <label htmlFor="name">{t("Your name")}</label>
+              <input id="name" autoComplete="name" minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="phone">{t("Phone number")}</label>
+              <input id="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0300 1234567" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+            </div>
+            <PasswordField id="password" label={t("Choose a password")} autoComplete="new-password" minLength={6} hint={t("At least 6 characters")} value={password} onChange={setPassword} />
+          </>
+        )}
+        <button className="btn btn-primary btn-lg btn-block" disabled={busy}>{busy ? t("Please wait…") : needsCode ? t("Confirm and sign in") : t("Create account")}</button>
+        {needsCode && <button type="button" className="link-btn" onClick={() => { setNeedsCode(false); setCode(""); setError(null); }}>{t("Use a different number")}</button>}
+      </form>
+      <span>{t("Already have an account?")} <Link href="/login">{t("Sign in")}</Link></span>
+    </AuthFrame>
   );
 }

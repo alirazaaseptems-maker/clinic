@@ -58,14 +58,18 @@ export class StaffService {
   async updateDoctor(id: number, dto: UpdateDoctorDto) {
     const d = await this.doctors.findOneBy({ id });
     if (!d) throw new NotFoundException('Doctor not found');
-    await this.doctors.update({ id }, dto);
+    const { name, ...details } = dto;
+    if (name) await this.users.update({ id: d.userId }, { name: name.trim() });
+    if (Object.keys(details).length) await this.doctors.update({ id }, details);
     return this.doctors.findOneBy({ id });
   }
 
-  async setActive(userId: number, active: boolean) {
+  async setActive(userId: number, active: boolean, byUserId: number) {
+    if (userId === byUserId) throw new BadRequestException("You can't switch off your own account");
     const u = await this.users.findOneBy({ id: userId });
     if (!u || u.role === 'patient') throw new NotFoundException('Staff member not found');
     await this.users.update({ id: userId }, { active });
+    await this.doctors.update({ userId }, { active });
     return { id: userId, active };
   }
 }

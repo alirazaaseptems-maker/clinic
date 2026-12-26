@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThan, Repository } from 'typeorm';
+import { In, MoreThan, MoreThanOrEqual, Repository } from 'typeorm';
 import { addMinutes, isValidDate, nowLocal, normTime, weekday } from '../common/time.js';
-import { Appointment, Doctor, WaitlistEntry, WorkingHours } from '../entities/index.js';
+import { Appointment, Doctor, TimeOff, WaitlistEntry, WorkingHours } from '../entities/index.js';
 
 export interface Slot {
   startAt: string;
@@ -18,14 +18,21 @@ export class ScheduleService {
   constructor(
     @InjectRepository(Doctor) private readonly doctors: Repository<Doctor>,
     @InjectRepository(WorkingHours) private readonly hours: Repository<WorkingHours>,
+    @InjectRepository(TimeOff) private readonly timeOff: Repository<TimeOff>,
     @InjectRepository(Appointment) private readonly appointments: Repository<Appointment>,
     @InjectRepository(WaitlistEntry) private readonly waitlist: Repository<WaitlistEntry>,
   ) {}
 
   async getDoctor(id: number): Promise<Doctor> {
-    const doctor = await this.doctors.findOne({ where: { id }, relations: { hours: true } });
+    const doctor = await this.doctors.findOne({ where: { id }, relations: { hours: true, timeOff: true } });
     if (!doctor) throw new NotFoundException('Doctor not found');
     return doctor;
+  }
+
+  /** True when the doctor has booked that day off. */
+  async isAway(doctor: Doctor, date: string): Promise<boolean> {
+    const off = doctor.timeOff ?? (await this.timeOff.find({ where: { doctorId: doctor.id } }));
+    return off.some((t) => t.fromDate <= date && date <= t.toDate);
   }
 
   /** Every slot the doctor works on that date, ignoring bookings. */
@@ -33,6 +40,7 @@ export class ScheduleService {
     if (!isValidDate(date)) throw new BadRequestException('Date must look like 2026-12-31');
     const sessions =
       doctor.hours ?? (await this.hours.find({ where: { doctorId: doctor.id } }));
+    if (await this.isAway(doctor, date)) return [];
     const day = weekday(date);
     const slots: Slot[] = [];
     for (const s of sessions.filter((h) => h.weekday === day).sort((a, b) => a.startTime.localeCompare(b.startTime))) {
@@ -66,8 +74,11 @@ export class ScheduleService {
     return new Map(offers.filter((o) => o.offeredStartAt).map((o) => [o.offeredStartAt as string, o.patientId]));
   }
 
-  /** Slots a given patient (or the front desk) can book right now. */
-  async freeSlots(doctorId: number, date: string, forPatientId?: number): Promise<Slot[]> {
+  /**
+   * Slots that can be booked right now. The front desk also gets the slot that
+   * has started but not ended (includeRunning), so a walk-in can go straight in.
+   */
+  async freeSlots(doctorId: number, date: string, forPatientId?: number, includeRunning = false): Promise<Slot[]> {
     const doctor = await this.getDoctor(doctorId);
     if (!doctor.active) return [];
     const [all, taken, held] = await Promise.all([
@@ -77,7 +88,7 @@ export class ScheduleService {
     ]);
     const now = nowLocal();
     return all.filter((s) => {
-      if (s.startAt <= now) return false;
+      if ((includeRunning ? s.endAt : s.startAt) <= now) return false;
       if (taken.has(s.startAt)) return false;
       const holder = held.get(s.startAt);
       if (holder !== undefined && holder !== forPatientId) return false;
@@ -86,12 +97,13 @@ export class ScheduleService {
   }
 
   /** Throws a clear error if this slot can't be booked. Returns the slot's end time. */
-  async assertBookable(doctor: Doctor, startAt: string, patientId: number, opts: { allowPast?: boolean } = {}) {
+  async assertBookable(doctor: Doctor, startAt: string, patientId: number, opts: { includeRunning?: boolean } = {}) {
     if (!doctor.active) throw new BadRequestException('This doctor is not taking bookings');
     const date = startAt.slice(0, 10);
     const slot = (await this.allSlots(doctor, date)).find((s) => s.startAt === startAt);
+    if (!slot && (await this.isAway(doctor, date))) throw new BadRequestException('The doctor is away that day');
     if (!slot) throw new BadRequestException('That time is outside the doctor\'s working hours');
-    if (!opts.allowPast && startAt <= nowLocal()) throw new BadRequestException('That time has already passed');
+    if ((opts.includeRunning ? slot.endAt : startAt) <= nowLocal()) throw new BadRequestException('That time has already passed');
     const held = await this.heldStarts(doctor.id, date);
     const holder = held.get(startAt);
     if (holder !== undefined && holder !== patientId) {
@@ -102,20 +114,20 @@ export class ScheduleService {
 
   /** Number of free slots per day over a range, for date pickers. */
   async availability(doctorId: number, from: string, days: number, forPatientId?: number) {
-    const out: { date: string; free: number; working: boolean }[] = [];
+    const out: { date: string; free: number; working: boolean; away: boolean }[] = [];
     const doctor = await this.getDoctor(doctorId);
     for (let i = 0; i < days; i++) {
       const date = addMinutes(`${from} 00:00:00`, i * 1440).slice(0, 10);
       const all = await this.allSlots(doctor, date);
       const free = all.length ? (await this.freeSlots(doctorId, date, forPatientId)).length : 0;
-      out.push({ date, free, working: all.length > 0 });
+      out.push({ date, free, working: all.length > 0, away: !all.length && (await this.isAway(doctor, date)) });
     }
     return out;
   }
 
-  async liveAppointmentsFor(doctorIds: number[], from: string) {
+  async liveAppointmentsFor(doctorIds: number[], from: string, inclusive = false) {
     return this.appointments.find({
-      where: { doctorId: In(doctorIds), slotLock: 1, startAt: MoreThan(from) },
+      where: { doctorId: In(doctorIds), slotLock: 1, startAt: inclusive ? MoreThanOrEqual(from) : MoreThan(from) },
       order: { startAt: 'ASC' },
     });
   }

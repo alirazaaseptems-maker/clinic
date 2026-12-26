@@ -3,7 +3,7 @@ import { PatientsService } from '../appointments/patients.service.js';
 import { view } from '../appointments/appointments.service.js';
 import { CurrentUser, Roles } from '../auth/decorators.js';
 import type { AuthUser } from '../common/roles.js';
-import { isValidDate, todayLocal } from '../common/time.js';
+import { isValidDate } from '../common/time.js';
 import { DeskJoinWaitlistDto, JoinWaitlistDto, OfferDto } from './dto.js';
 import { WaitlistService, waitlistView } from './waitlist.service.js';
 
@@ -18,14 +18,14 @@ export class WaitlistController {
   @Post()
   async join(@Body() dto: JoinWaitlistDto, @CurrentUser() user: AuthUser) {
     const patient = await this.patients.resolve({ patientId: user.id });
-    return waitlistView(await this.waitlist.join(patient, dto.doctorId, dto.date, dto.note));
+    return waitlistView(await this.waitlist.join(patient, dto.doctorId, dto.date, dto.note, await this.patients.familyMember(patient.id, dto.familyMemberId)));
   }
 
   @Roles('reception', 'owner')
   @Post('desk')
   async deskJoin(@Body() dto: DeskJoinWaitlistDto) {
     const patient = await this.patients.resolve(dto);
-    return waitlistView(await this.waitlist.join(patient, dto.doctorId, dto.date, dto.note));
+    return waitlistView(await this.waitlist.join(patient, dto.doctorId, dto.date, dto.note, await this.patients.familyMember(patient.id, dto.familyMemberId)));
   }
 
   @Roles('patient')
@@ -37,9 +37,8 @@ export class WaitlistController {
   @Roles('reception', 'owner')
   @Get()
   async list(@Query('date') date?: string, @Query('doctorId') doctorId?: string) {
-    const d = date || todayLocal();
-    if (!isValidDate(d)) throw new BadRequestException('Date must look like 2026-12-31');
-    return (await this.waitlist.list(d, Number(doctorId) || undefined)).map(waitlistView);
+    if (date && !isValidDate(date)) throw new BadRequestException('Date must look like 2026-12-31');
+    return (await this.waitlist.list(date || undefined, Number(doctorId) || undefined)).map(waitlistView);
   }
 
   @Post(':id/accept')

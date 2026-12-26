@@ -1,5 +1,5 @@
 import { CleanPhone } from '../common/phone.js';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
 import { PHONE_PATTERN } from '../auth/dto.js';
 
 export class CreateStaffDto {
@@ -8,12 +8,11 @@ export class CreateStaffDto {
   name: string;
 
   @CleanPhone()
-
   @Matches(PHONE_PATTERN, { message: 'Enter a valid phone number, e.g. 03001234567' })
   phone: string;
 
   @IsString()
-  @MinLength(6)
+  @Length(6, 72, { message: 'Use a password of 6 to 72 characters' })
   password: string;
 
   @IsIn(['reception', 'doctor', 'owner'])
@@ -42,6 +41,11 @@ export class CreateStaffDto {
 }
 
 export class UpdateDoctorDto {
+  @IsOptional()
+  @IsString()
+  @Length(2, 120)
+  name?: string;
+
   @IsOptional()
   @IsString()
   @Length(2, 120)

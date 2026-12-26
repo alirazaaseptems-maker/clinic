@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, LessThanOrEqual, Repository } from 'typeorm';
+import { Between, In, IsNull, LessThan, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { AppointmentsService } from '../appointments/appointments.service.js';
-import { addMinutes, humanDateTime, humanTime, isValidDate, normDateTime, nowLocal, todayLocal } from '../common/time.js';
+import { addMinutes, isValidDate, normDateTime, nowLocal, todayLocal } from '../common/time.js';
 import { ScheduleService } from '../doctors/schedule.service.js';
-import { User, WaitlistEntry } from '../entities/index.js';
+import { FamilyMember, User, WaitlistEntry } from '../entities/index.js';
+import { messages } from '../notifications/messages.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
 /**
@@ -33,17 +34,24 @@ export class WaitlistService {
     return Number(this.config.get('WAITLIST_HOLD_MINUTES') ?? 30) || 30;
   }
 
-  async join(patient: User, doctorId: number, date: string, note?: string) {
+  /** The doctor is away that day, so nobody can be offered a slot. */
+  async closeDays(doctorId: number, from: string, to: string) {
+    const open = await this.repo.find({ where: { doctorId, date: Between(from, to), status: In(['waiting', 'offered']) } });
+    if (open.length) await this.repo.update({ id: In(open.map((e) => e.id)) }, { status: 'removed', note: 'Doctor away that day' });
+    return open.length;
+  }
+
+  async join(patient: User, doctorId: number, date: string, note?: string, familyMember?: FamilyMember | null) {
     if (!isValidDate(date)) throw new BadRequestException('Date must look like 2026-12-31');
     if (date < todayLocal()) throw new BadRequestException('That day has passed');
     const doctor = await this.schedule.getDoctor(doctorId);
     if ((await this.schedule.allSlots(doctor, date)).length === 0) {
       throw new BadRequestException('The doctor does not work that day');
     }
-    const existing = await this.repo.findOneBy({ patientId: patient.id, doctorId, date, status: In(['waiting', 'offered']) });
-    if (existing) throw new ConflictException('You are already on the waitlist for that day');
+    const existing = await this.repo.findOneBy({ patientId: patient.id, familyMemberId: familyMember?.id ?? IsNull(), doctorId, date, status: In(['waiting', 'offered']) });
+    if (existing) throw new ConflictException(`${familyMember ? `${familyMember.name} is` : 'You are'} already on the waitlist for that day`);
     const entry = await this.repo.save(
-      this.repo.create({ patientId: patient.id, doctorId, date, note: note ?? null, status: 'waiting', joinedAtLocal: nowLocal() }),
+      this.repo.create({ patientId: patient.id, familyMemberId: familyMember?.id ?? null, doctorId, date, note: note ?? null, status: 'waiting', joinedAtLocal: nowLocal() }),
     );
     return this.findOne(entry.id);
   }
@@ -75,11 +83,10 @@ export class WaitlistService {
         { status: 'offered', offeredStartAt: startAt, offerExpiresAt: expires },
       );
       if (!res.affected) continue;
-      const doctorName = entry.doctor.user.name;
       await this.notifications.notify(
         entry.patient,
         'waitlist_offer',
-        `A slot opened with Dr ${doctorName}: ${humanDateTime(startAt)}. It's held for you until ${humanTime(expires)}. Open the app to take it.`,
+        messages.slotOpened(entry, startAt, expires),
       );
       this.logger.log(`Offered ${startAt} (doctor ${doctorId}) to waitlist entry ${entry.id}`);
       return this.findOne(entry.id);
@@ -89,7 +96,7 @@ export class WaitlistService {
 
   async accept(id: number, user: { id: number; role: string }) {
     const entry = await this.findOne(id);
-    if (user.role === 'patient' && entry.patientId !== user.id) throw new ForbiddenException();
+    if (user.role === 'doctor' || (user.role === 'patient' && entry.patientId !== user.id)) throw new ForbiddenException('Not your waitlist place');
     if (entry.status !== 'offered' || !entry.offeredStartAt) throw new BadRequestException('There is no open offer here');
     if ((entry.offerExpiresAt ?? '') <= nowLocal()) {
       await this.lapse(entry, 'expired');
@@ -100,6 +107,7 @@ export class WaitlistService {
         doctorId: entry.doctorId,
         startAt: entry.offeredStartAt,
         patient: entry.patient,
+        familyMember: entry.familyMember,
         source: 'waitlist',
         bookedById: user.id,
         reason: entry.note,
@@ -114,7 +122,7 @@ export class WaitlistService {
 
   async decline(id: number, user: { id: number; role: string }) {
     const entry = await this.findOne(id);
-    if (user.role === 'patient' && entry.patientId !== user.id) throw new ForbiddenException();
+    if (user.role === 'doctor' || (user.role === 'patient' && entry.patientId !== user.id)) throw new ForbiddenException('Not your waitlist place');
     if (entry.status !== 'offered') throw new BadRequestException('There is no open offer here');
     await this.lapse(entry, 'declined');
     return this.findOne(id);
@@ -122,7 +130,7 @@ export class WaitlistService {
 
   async remove(id: number, user: { id: number; role: string }) {
     const entry = await this.findOne(id);
-    if (user.role === 'patient' && entry.patientId !== user.id) throw new ForbiddenException();
+    if (user.role === 'doctor' || (user.role === 'patient' && entry.patientId !== user.id)) throw new ForbiddenException('Not your waitlist place');
     if (!['waiting', 'offered'].includes(entry.status)) throw new BadRequestException('This entry is already closed');
     if (entry.status === 'offered') {
       await this.lapse(entry, 'removed');
@@ -146,7 +154,7 @@ export class WaitlistService {
     await this.notifications.notify(
       entry.patient,
       'waitlist_offer',
-      `A slot opened with Dr ${entry.doctor.user.name}: ${humanDateTime(startAt)}. It's held for you until ${humanTime(expires)}. Open the app to take it.`,
+      messages.slotOpened(entry, startAt, expires),
     );
     return this.findOne(id);
   }
@@ -158,7 +166,7 @@ export class WaitlistService {
       await this.notifications.notify(
         entry.patient,
         'waitlist_expired',
-        `The slot with Dr ${entry.doctor.user.name} at ${humanDateTime(entry.offeredStartAt!)} went to the next patient. You can join the waitlist again in the app.`,
+        messages.slotLapsed(entry),
       );
     }
     if (entry.offeredStartAt) await this.offerFreedSlot(entry.doctorId, entry.offeredStartAt);
@@ -176,10 +184,11 @@ export class WaitlistService {
     return this.repo.find({ where: { patientId }, order: { id: 'DESC' }, take: 50 });
   }
 
-  list(date: string, doctorId?: number) {
+  /** Open entries for one day, or for today and every later day when no date is given. */
+  list(date?: string, doctorId?: number) {
     return this.repo.find({
-      where: { date, ...(doctorId ? { doctorId } : {}), status: In(['waiting', 'offered']) },
-      order: { id: 'ASC' },
+      where: { date: date ?? MoreThanOrEqual(todayLocal()), ...(doctorId ? { doctorId } : {}), status: In(['waiting', 'offered']) },
+      order: { date: 'ASC', id: 'ASC' },
     });
   }
 }
@@ -195,6 +204,6 @@ export function waitlistView(e: WaitlistEntry) {
     note: e.note,
     joinedAt: e.joinedAtLocal,
     doctor: { id: e.doctor.id, name: e.doctor.user?.name, specialty: e.doctor.specialty },
-    patient: { id: e.patient.id, name: e.patient.name, phone: e.patient.phone },
+    patient: { id: e.patient.id, name: e.familyMember?.name ?? e.patient.name, phone: e.patient.phone },
   };
 }
