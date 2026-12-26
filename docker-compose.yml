@@ -1,0 +1,25 @@
+# MySQL for the clinic app. Separate from any other project's database.
+# Start: docker compose up -d     Stop: docker compose down
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: clinic-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: clinic_root
+      MYSQL_DATABASE: clinic
+      MYSQL_USER: clinic
+      MYSQL_PASSWORD: clinic
+      TZ: Asia/Karachi
+    ports:
+      - "3307:3306"
+    volumes:
+      - clinic-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uclinic", "-pclinic"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  clinic-mysql-data:
